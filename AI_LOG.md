@@ -119,6 +119,20 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** Gaurav rejected the Slice 2.5 clarify, which listed every variant and let the guard mark two of them "withheld": safe, but it read as a malfunction and made the user pick between readings that do not materially differ. Breaking the threshold in each direction turns the disclosure tests red, so the behaviour is driven by the computed sets, not by CH-001.
 **Level:** `SCAFFOLDED`
 
+### E11 · Slice 3: the page, lineage, and the routes behind them
+**Time:** Dec 28, ~03:35 to 03:48 ET
+**Tool:** Claude Code (Opus), with a browser to screenshot and iterate
+**Used for:** `web/index.html` (Ask, Run, Catalog, and the river as hand-written SVG), `lineage.py`, `catalog.py`, the routes `/lineage/{run_id}`, `/run`, `/rules/{id}/rows`, `/catalog` and `/suggestions`, the `serve` command, and `gold.EXCLUDED` with a test that every source column is either behind a catalog field or listed as left out. Checked at 1280 and 820 wide, by keyboard, against the real data, a synthetic database (clarify, withheld steps, four quarantine rules at once) and gpt-5.4.
+**Rejected / Corrected:** Gaurav rejected the earlier mock ("so much to look at, numbers and numbers"), which led with the pipeline; this one leads with the answer. The first river was rejected on sight: the eye went to the 1.89M slab instead of the 66, and the stepped tints read as a bar chart. The first dimming used opacity, so side streams showed through the band. The first animation used requestAnimationFrame and stayed blank when frames were throttled; it is now CSS. Three disclosure problems were found while building. (1) The river's step counts bypassed the differencing guard; each step now passes the size gate and the guard in the question's own session. (2) The catalog showed 204 rows for the cohort field, which is the sum of all three variants, so subtracting the released 66 exposed the withheld ones; the existing test had missed it, and it now fails without the fix. (3) Quarantine and flag reasons quote true dates and source IDs; they are redacted before they leave the API. A line telling users to start a new session to see a withheld step was also wrong, and removed. Still open: a total followed by the same count grouped with one suppressed group gives that group away by subtraction, because the guard compares pairs.
+**Level:** `GENERATED`
+
+### E12 · The guard covers sums of grouped cells
+**Time:** Dec 28, ~03:50 to 03:56 ET
+**Tool:** Claude Code (Opus)
+**Used for:** `guard.py` now treats the sum of a grouped answer's cells as a released number, which closes the leak left open in E11. Tests in `tests/test_guard.py` were written first and failed on the old guard. Also: the conditional-disclosure wording, PRD sections 10, 12 and 16, and decisions D11 and D12.
+**Rejected / Corrected:** Claude had proposed hiding the next-smallest group. Gaurav rejected that: it narrows the hidden value rather than protecting it, and agencies warn it is hard to guarantee. The guard refuses the whole answer instead. Gaurav's rule covered a total followed by a grouped question; tracing the other routes showed that the reverse order and two grouped answers leaked the same band on the real data, so the check is symmetric. Gaurav also rejected "does not materially change this answer": the tool reports the bound and does not decide what matters to the researcher. Removing the original overlap check left every test green, because the new sum rule covered the tested cases; a test for two overlapping sets of the same size now fails without it. Still open: a loose rewording of the research question ("adult patients who start metformin with an HbA1c above 5.7") was built from separate filters instead of the cohort in 3 of 15 live runs, giving 70 twice and a guard refusal once. The verified wording gave 66 in 12 of 12.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

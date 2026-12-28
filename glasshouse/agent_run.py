@@ -12,7 +12,7 @@ import openai
 from pydantic_ai.exceptions import ModelAPIError, RunTimedOut, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.models import Model
 
-from glasshouse import config, disclosure, fallback_model, llm
+from glasshouse import config, disclosure, fallback_model, llm, query
 from glasshouse.agent import (
     AGENT,
     NOTES,
@@ -45,6 +45,10 @@ def _render(r: QueryResult) -> str:
 def _finish(d: Deps, out: AnswerAction | ClarifyAction | RefuseAction, source: str, note: str) -> AgentAnswer:
     base: dict[str, Any] = {"run_id": d.trace.run_id, "session_id": d.guard.session_id, "question": d.question,
                             "source": source, "note": note}
+    blocked = next((r for r in d.executed.values() if r.refused), None)
+    if isinstance(out, RefuseAction) and blocked is not None:  # the guard's own words, never the model's paraphrase
+        d.trace.write("terminal", source=source, terminal_action="refuse", detail=blocked.reason)
+        return AgentAnswer(**base, action="refuse", chosen_action="refuse", text=blocked.reason or "", result=blocked)
     if isinstance(out, RefuseAction):
         text = out.missing.strip()
         if not text.endswith("."):  # a bare phrase from the model: say what it is and what does exist
@@ -114,4 +118,6 @@ def answer(con: duckdb.DuckDBPyConnection, semantic: dict[str, Any], question: s
         d.iterations = 0
         result = _loop(d, fallback_model.build(clean, semantic), "fallback", fallback_note)
     result.sanitized = sanitized
+    if result.action == "answer" and result.spec is not None:
+        result.counted = query.counted(result.spec, semantic)
     return result

@@ -43,7 +43,8 @@ def disclose(d: Deps, cohort: str, ask: str, base_fields: dict[str, Any]) -> Age
     if isinstance(r, str) or r.value is None:  # invalid, suppressed or refused: nothing is released
         text = r if isinstance(r, str) else (r.reason or "")
         d.trace.write("terminal", source=d.source, terminal_action="refuse", detail=f"conditional disclosure: {text}")
-        return AgentAnswer(**base_fields, action="refuse", chosen_action="clarify", text=text, spec=base_spec)
+        return AgentAnswer(**base_fields, action="refuse", chosen_action="clarify", text=text, spec=base_spec,
+                           result=r if isinstance(r, QueryResult) else None)
 
     base_set = _patients(d, base_spec)
     counts = [VariantCount(name=base["name"], description=base["description"], value=r.value, status="released")]
@@ -82,7 +83,8 @@ def disclose(d: Deps, cohort: str, ask: str, base_fields: dict[str, Any]) -> Age
 
     text = f"{r.value:,} patients, {base['name']} definition."
     if within:
-        text += f" {_within_sentence(within)}, so the definitional choice does not materially change this answer."
+        text += (f" {_within_sentence(within)}. Whether that difference matters for your analysis is a judgement "
+                 "we do not make for you.")
     d.trace.write("terminal", source=d.source, terminal_action="answer", released_value=r.value,
                   spec_json=base_spec.model_dump_json(), detail=f"conditional disclosure: {summary}")
     return AgentAnswer(**base_fields, action="answer", chosen_action="clarify", text=" ".join([text, *notes]),

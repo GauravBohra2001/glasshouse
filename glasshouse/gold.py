@@ -30,6 +30,31 @@ _PATIENT_RULES = ["SR-001", "SR-004", "SR-007"]
 _EVENT_RULES = ["SR-001", "SR-002", "SR-003", "SR-004", "SR-007"]
 
 
+# What never becomes a queryable field, and why. tests/test_catalog.py checks that every source column is
+# either behind a field in the catalog or listed here, so a new column cannot go missing without a reason.
+EXCLUDED: list[dict[str, object]] = [
+    {"name": "Names and government identifiers", "columns": ["SSN", "DRIVERS", "PASSPORT", "PREFIX", "FIRST", "LAST", "SUFFIX",
+                                                             "MAIDEN"],
+     "reason": "They name a person. They're dropped before gold, not masked."},
+    {"name": "Geography of every kind", "columns": ["BIRTHPLACE", "ADDRESS", "CITY", "STATE", "COUNTY", "ZIP", "LAT", "LON"],
+     "reason": "A place narrows a small cohort to a few people. Dropped before gold, state included."},
+    {"name": "Lifetime healthcare totals", "columns": ["HEALTHCARE_EXPENSES", "HEALTHCARE_COVERAGE"],
+     "reason": "To the cent, an amount is close to unique per patient, so it identifies someone on its own. Dropped before gold."},
+    {"name": "Source record IDs", "columns": ["Id", "PATIENT", "ENCOUNTER", "PAYER"],
+     "reason": "Replaced by keyed pseudonyms, which gold uses for joins. You can't filter by them."},
+    {"name": "Exact dates and time of day", "columns": ["START", "STOP"],
+     "reason": "Dates are shifted per patient, and only the shifted year of an observation can be asked for. Time of day is "
+               "dropped, because its pattern can follow a patient through a date shift."},
+    {"name": "Special-category observations", "columns": [],
+     "reason": "HIV status, sexual orientation, housing, abuse and cause of death. The query path refuses their codes by name."},
+    {"name": "Text results", "columns": ["TYPE"],
+     "reason": "Free text can hold anything, including names. It stays in silver, and only numeric results reach gold."},
+    {"name": "Medication costs and reasons", "columns": ["BASE_COST", "PAYER_COVERAGE", "DISPENSES", "TOTALCOST", "REASONCODE",
+                                                          "REASONDESCRIPTION"],
+     "reason": "Costs are checked in silver by SR-009 and go no further. The catalog has one metric, a count of patients."},
+]
+
+
 def _maps(con: duckdb.DuckDBPyConnection, params: dict[str, bytes]) -> None:
     """TEMP maps from silver IDs to gold keys. patient_key follows pseudo_id order, not file order."""
     con.execute(

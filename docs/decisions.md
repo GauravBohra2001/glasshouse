@@ -58,7 +58,7 @@ Each entry: context, decision, trade-off, alternatives. Newest last.
 
 On CH-001 today:
 
-> 66 patients, baseline definition. Two other defensible readings exist, one varying the 5.7 % boundary and one varying the same-day rule, both landing within 10 patients of the baseline, so the definitional choice does not materially change this answer.
+> 66 patients, baseline definition. Two other defensible readings exist, one varying the 5.7 % boundary and one varying the same-day rule, both landing within 10 patients of the baseline. Whether that difference matters for your analysis is a judgement we do not make for you.
 
 Nothing in the code names CH-001. `tests/test_disclosure.py` covers every branch with synthetic cohorts:
 - one whose variants are all 25 or more patients apart, where all three are released;
@@ -68,7 +68,7 @@ Nothing in the code names CH-001. `tests/test_disclosure.py` covers every branch
 
 The trace records each withheld variant as "within 10 patients of the baseline", with no count and no difference.
 
-**Trade-off.** The variant counts are computed and compared even when they are not released. That stays inside the boundary, like any query the guard refuses. The claim "does not materially change this answer" is relative to `MIN_CELL`: a difference below the disclosure threshold is treated as immaterial by definition.
+**Trade-off.** The variant counts are computed and compared even when they are not released. That stays inside the boundary, like any query the guard refuses. The reply reports the bound and stops there. An earlier wording said the choice "does not materially change this answer", which treated the disclosure threshold as a test of materiality. `MIN_CELL` says what is safe to release, not what matters to an analysis, so that judgement stays with the researcher.
 
 ---
 
@@ -105,3 +105,28 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 ## D10 · The routing eval is the regression suite for the instructions
 
 **Decision.** `tests/test_routing_eval.py` runs offline on every commit (router and fallback agent: every verified question, plus three out-of-scope questions that must refuse). With `GLASSHOUSE_LIVE_EVAL=1` it runs the same against Azure OpenAI. On 28 Dec the live run passed 16 of 16 verified questions, each with its own example held out, and refused 3 of 3 out-of-scope questions, in 34 seconds. Its first offline run caught a real regression: removing the "aged 18-29" synonym had broken negation in the router.
+
+---
+
+## D11 · Grouped answers are guarded by query-set overlap, not complementary suppression
+
+**Context.** "How many patients have type 2 diabetes" releases 382. The same question by age band hides one band and shows the rest, which add up to 380, so the hidden band is 2 by subtraction. Every number passed on its own, and the guard compared single cells only, so it missed the sum.
+
+**Decision.** The sum of a grouped answer's cells is treated as one more released number. Before an answer is released, it is compared with every earlier answer in the session. If a count covers all the patients behind a sum and is larger by 1 to `MIN_CELL - 1`, the whole answer is refused and the refusal names the earlier question. The check runs in both orders, because asking by age band first and for the total second gives the same subtraction. It also covers two grouped answers: by gender (nothing hidden, so its cells add up to the total) and then by age band.
+
+**Rejected: complementary suppression**, which hides a second group so the first cannot be found by subtraction.
+- It is hard to get right. The Federal Committee on Statistical Methodology says of choosing the extra cells by hand that in all but the simplest cases "it is difficult to guarantee that the result provides adequate protection", and shows a table with two or more cells hidden in every row and column that still gives one of them away exactly. The agencies that use it choose and audit the cells with linear programming.
+- It narrows the hidden value rather than protecting it. The total still gives the sum of the two hidden groups, so each one is known to lie between 0 and that sum.
+- It hides a group that was safe to show.
+
+**Trade-off.** The user loses a whole grouped answer rather than one more cell, and which answer is refused depends on which was asked first. In a new session the grouped answer is released.
+
+**Limit.** The guard compares two answers at a time. Arithmetic across three or more answers is still open.
+
+**Source.** Statistical Policy Working Paper 22, second version, 2005, section D.3.a, pages 16 to 17, and chapter IV, section B.2: https://apps.bea.gov/icsp/fcsm/assets/docs/SPWP22_rev.pdf (read 28 Dec 2026).
+
+---
+
+## D12 · `web/index.html` is exempt from the 300-line rule
+
+**Decision.** `web/index.html` is 440 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.

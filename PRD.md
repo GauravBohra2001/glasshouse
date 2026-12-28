@@ -77,6 +77,7 @@ glasshouse/
 │   ├── trace.py            the execution record per run
 │   ├── disclosure.py       conditional disclosure for cohorts with declared variants
 │   ├── lineage.py          expand an answer to bronze
+│   ├── catalog.py          read models for the Run and Catalog tabs
 │   ├── api.py              FastAPI routes
 │   └── cli.py              Typer entry point
 ├── tests/
@@ -328,6 +329,7 @@ Session-scoped, stored in `guard_log` so a session survives across CLI calls (`a
 Before returning a new result:
 1. Refuse if `count < MIN_CELL`. Reason: query-set-size control.
 2. For every prior query in the session, compute the symmetric difference of the two patient-key sets. If `0 < |symmetric difference| < MIN_CELL`, refuse and name the prior query.
+3. A grouped answer also gives away the sum of its cells. If a count on one side covers all the patients behind a sum on the other, and is larger by 1 to `MIN_CELL - 1`, refuse the whole answer and name the prior query. This holds in either order, and for two grouped answers. No further group is hidden (docs/decisions.md D11).
 
 With roughly 3,500 patients this is trivially cheap and it is correct, not approximate.
 
@@ -335,7 +337,7 @@ Refusal copy. **It never states the size of the difference**: "by 4 patients" wo
 
 > **Refused.** This query differs from "how many patients have type 2 diabetes" by fewer than 10 patients. Answering both would isolate them. Widen the filter or start a new session.
 
-Identical sets (difference 0) are allowed, since they reveal nothing new. On the real data the demo pair is "how many patients have type 2 diabetes" (382) then "... and are not aged 18-29", which is refused. **Limit:** the guard compares pairs. Arithmetic over three or more answers, or a total minus grouped cells, is not caught. Say so in the one-pager.
+Identical sets (difference 0) are allowed, since they reveal nothing new. On the real data the demo pair is "how many patients have type 2 diabetes" (382) then "... and are not aged 18-29", which is refused. The same total followed by the same question by age band is also refused. **Limit:** the guard compares two answers at a time. Arithmetic across three or more answers is still open. Say so in the one-pager.
 
 In the one-pager, name all six controls and say which we implemented: query-set-size, query-set-overlap, complementary suppression, auditing, noise or rounding, differential privacy. Say plainly that base-size rules alone cannot catch differencing because each individual view passes on its own.
 
@@ -378,7 +380,7 @@ Hard timeout 20s, one retry (`AzureOpenAI(timeout=20.0, max_retries=1)`), then f
 
 ### The agent (rebuilt in Slice 2.5: see docs/decisions.md D1 to D10)
 
-Pydantic AI, in the shape of a Snowflake Cortex Agent. The spec is `agents/glasshouse-agent.yaml`: two separately versioned instruction strings (`orchestration`, a numbered lookup table; `response`, wording and tone), `sample_questions`, one tool whose description says when not to use it, and a budget of **3 queries, 45 seconds, 24,000 tokens**. Terminal actions are a union: `answer` (carries a QuerySpec; code inserts the count), `clarify` (a cohort with declared variants and none named; code lists each variant's count through the guard), `refuse` (names what is missing, never a nearby field). Every query the agent makes passes the same suppression gate and differencing guard as a human query, and every run is traced (`trace` table, `GET /trace/{run_id}`). Declared ambiguity is answered by **conditional disclosure** (D5): the baseline is released, and another variant only if its patient set differs from the baseline's by MIN_CELL or more and it passes the guard. On CH-001 the reply is "66 patients, baseline definition. Two other defensible readings exist, one varying the 5.7 % boundary and one varying the same-day rule, both landing within 10 patients of the baseline, so the definitional choice does not materially change this answer." With no key the same agent runs on a `FunctionModel` driven by the router (D8).
+Pydantic AI, in the shape of a Snowflake Cortex Agent. The spec is `agents/glasshouse-agent.yaml`: two separately versioned instruction strings (`orchestration`, a numbered lookup table; `response`, wording and tone), `sample_questions`, one tool whose description says when not to use it, and a budget of **3 queries, 45 seconds, 24,000 tokens**. Terminal actions are a union: `answer` (carries a QuerySpec; code inserts the count), `clarify` (a cohort with declared variants and none named; code lists each variant's count through the guard), `refuse` (names what is missing, never a nearby field). Every query the agent makes passes the same suppression gate and differencing guard as a human query, and every run is traced (`trace` table, `GET /trace/{run_id}`). Declared ambiguity is answered by **conditional disclosure** (D5): the baseline is released, and another variant only if its patient set differs from the baseline's by MIN_CELL or more and it passes the guard. On CH-001 the reply is "66 patients, baseline definition. Two other defensible readings exist, one varying the 5.7 % boundary and one varying the same-day rule, both landing within 10 patients of the baseline. Whether that difference matters for your analysis is a judgement we do not make for you." With no key the same agent runs on a `FunctionModel` driven by the router (D8).
 
 The original single-call design follows for reference.
 
@@ -409,7 +411,10 @@ Every answer carries `source: "ai" | "fallback"` and a one-line note, one per fa
 
 ## 12. Lineage (`lineage.py`)
 
-`GET /lineage/{token}` returns, for the patients in that answer:
+`GET /lineage/{run_id}` takes the `run_id` that `POST /ask` returned and expands that answer from its trace. It returns the row count of each layer, the rows each rule quarantined, repaired or flagged on the way, the patient count after each step of the question, and the matching gold rows traced back to bronze line numbers.
+
+Every step count is a released number, so it passes the size gate and the differencing guard in the question's own session. A step that fails is shown as withheld, with no count. A grouped answer has no steps. A run that released nothing returns 404.
+
 
 Illustrative, with the counts from the real data on 28 Dec. Every number is computed at request time.
 
@@ -477,13 +482,13 @@ python -m glasshouse inject-bad-inputs --data ./x --out ./x-bad
 
 ## 16. UI
 
-Three tabs. Tokens in `context/UI-REFERENCE.md`.
+One static file, `web/index.html`: no framework, no build step. Three tabs: Ask, Run and Catalog. One large number per screen at most, no cards. Tokens in `context/UI-REFERENCE.md`.
 
-**Ask.** Query box, three suggested questions as chips, the answer card, the expandable lineage tree. The lineage tree is the one bespoke surface and gets the whole design budget.
+**Ask.** A question field and three suggested questions. The answer is one large number with a line saying what it counted, and quiet links to trace, lineage and source. "Where did this come from" draws the river: the rows through bronze, silver and gold, then the patients through each step of the question, with quarantined rows leaving as side streams. Reasons and rows appear only when a stage is picked. The lineage link gives the same content as text. A clarify, refusal or guard message takes the number's place. The river is the one bespoke surface and gets the whole design budget.
 
-**Pipeline.** Three layer cards with rows in, out, quarantined. Below, the quarantine log filterable by rule ID and Kahn category.
+**Run.** One line of rows in and out, then the rule registry as a table (rule, Kahn category, action, rows). Clicking a rule opens its rows, with dates and source IDs redacted.
 
-**Sources.** The generated source-to-target mapping and the semantic layer, rendered.
+**Catalog.** The fields a question can use, the verified queries, the cohort definition with the rule for missing data, and what was left out and why.
 
 Copy (illustrative: real-data counts from 28 Dec, every number rendered from the API, none written into the page):
 > **66 patients** · from 3,539, with 1,249 rows quarantined on the way

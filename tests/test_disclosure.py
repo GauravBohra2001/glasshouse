@@ -34,8 +34,8 @@ def test_variants_within_min_cell_release_the_baseline_alone(env) -> None:
     a = agent.answer(con, sem, NARROW, Guard(con, "s"))
     assert (a.chosen_action, a.action, a.result.value) == ("clarify", "answer", 20)
     assert a.text == ("20 patients, baseline definition. Two other defensible readings exist, one varying the boundary "
-                      "and one varying the day rule, both landing within 10 patients of the baseline, so the "
-                      "definitional choice does not materially change this answer.")
+                      "and one varying the day rule, both landing within 10 patients of the baseline. "
+                      "Whether that difference matters for your analysis is a judgement we do not make for you.")
     assert {v.status for v in a.variants if v.name != "baseline"} == {"within_baseline"}
     assert all(v.value is None for v in a.variants if v.name != "baseline")
 

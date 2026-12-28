@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 
 BLOCK = 64
 
@@ -49,3 +50,22 @@ def pseudo_id(key: bytes, src_id: str) -> str:
 
 def offset_days(key: bytes, src_id: str) -> int:
     return int(hmac.new(key, src_id.encode(), hashlib.sha256).hexdigest()[:8], 16) % 731 - 365
+
+
+_REDACT = [
+    (re.compile(r"^PATIENT .* not found"), "PATIENT [id] not found"),
+    (re.compile(r"=.*?(?=, [A-Z]+=|$)"), "=[withheld]"),  # SR-001 quotes the malformed source value
+    (re.compile(r"(does not parse: ).*"), r"\1[withheld]"),
+    (re.compile(r"\b[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\b"), "[id]"),
+    (re.compile(r"\b\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}Z?)?(?!\d)"), "[date]"),
+]
+
+
+def redact(reason: str) -> str:
+    """A quarantine reason or flag detail, safe to show: no source ID, no true date, no malformed raw value.
+
+    silver_quarantine and silver_flags hold true dates by design. They stay inside the boundary; a page gets this.
+    """
+    for pattern, replacement in _REDACT:
+        reason = pattern.sub(replacement, reason)
+    return reason

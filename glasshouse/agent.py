@@ -90,6 +90,7 @@ class AgentAnswer(BaseModel):
     result: QueryResult | None = None
     variants: list[VariantCount] = []
     agent_note: str | None = None
+    counted: str | None = None  # what the number counts, in words, written by code from the spec
     sanitized: bool = False
 
 

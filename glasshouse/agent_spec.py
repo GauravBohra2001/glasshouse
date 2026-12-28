@@ -97,6 +97,7 @@ class VerifiedQuery(BaseModel):
     expected: Literal["answer", "clarify", "refuse"]
     spec: QuerySpec
     onboarding: bool = False
+    chip: str | None = None  # short label for the page, when the question is too long to be one
 
 
 class VerifiedSet(BaseModel):

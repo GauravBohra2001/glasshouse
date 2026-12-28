@@ -126,6 +126,29 @@ def validate(spec: QuerySpec, semantic: dict[str, Any]) -> QuerySpec:
     return QuerySpec(metric=spec.metric, filters=out, group_by=list(spec.group_by))
 
 
+_WORDS = {"eq": "is", "neq": "is not", "gt": "is above", "gte": "is at or above", "lt": "is below", "lte": "is at or below",
+          "in": "is one of", "between": "is between"}
+
+
+def counted(spec: QuerySpec, semantic: dict[str, Any]) -> str:
+    """What a count counts, in one sentence, from the spec and the labels in semantic.yaml. Written by code."""
+    labels = {(f["name"], str(v["value"])): v["label"] for f in semantic["fields"] for v in f.get("values", []) if "label" in v}
+
+    def phrase(f: Filter) -> str:
+        shown = [f"{labels[f.field, str(v)]} ({v})" if (f.field, str(v)) in labels else str(v).lower() if isinstance(v, bool)
+                 else str(v) for v in (f.value if isinstance(f.value, list) else [f.value])]
+        return f"{f.field.replace('_', ' ')} {_WORDS[f.operator]} {(' and ' if f.operator == 'between' else ', ').join(shown)}"
+
+    where = " and ".join(phrase(f) for f in spec.filters)
+    by = f", by {' and '.join(g.replace('_', ' ') for g in spec.group_by)}" if spec.group_by else ""
+    cohort = next((c for c in semantic["cohorts"] if c["id"] == spec.cohort), None)
+    if cohort is None:
+        return (f"Patients whose {where}" if where else "Every patient in the data") + by + "."
+    variant = next((v for v in cohort.get("variants") or [] if v["name"] == spec.cohort_variant and not v.get("baseline")), None)
+    parts = [" ".join(cohort["description"].split()), variant["description"] if variant else "", f"Also: {where}{by}." if where or by else ""]
+    return " ".join(p for p in parts if p)
+
+
 def _predicate(flt: Filter, alias: str, params: list[Any]) -> str:
     col = FIELDS[flt.field].column.format(x=alias)
     if flt.operator == "in":
@@ -165,6 +188,14 @@ def compile_sql(spec: QuerySpec) -> tuple[str, list[Any]]:
     sql = (f"SELECT {', '.join(cols)}, list(DISTINCT b.patient_key) FROM ({base}) b "
            f"JOIN gold_dim_patient d ON d.patient_key = b.patient_key {' '.join(joins)} GROUP BY ALL ORDER BY ALL")
     return sql, params
+
+
+def fact_rows_sql(filters: list[Filter], table: str, keys: list[int]) -> tuple[str, list[Any]]:
+    """SQL for the source lines in one fact table that match the filters, for a set of patients."""
+    params: list[Any] = []
+    preds = " AND ".join(_predicate(f, "x", params) for f in filters)
+    return (f"SELECT x._src_file, x._src_line FROM {table} x WHERE {preds} AND x.patient_key IN (SELECT unnest(?::BIGINT[]))",
+            [*params, keys])
 
 
 def run(con: duckdb.DuckDBPyConnection, semantic: dict[str, Any], spec: QuerySpec, guard: Guard, question: str) -> QueryResult:

@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glasshouse</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+<style>
+/* One thing per screen is large (.big). Everything else is 11 to 13px. Teal is only ever pressable. */
+:root{--bg:#FCFBF8;--ink:#1E2A3A;--slate:#5B6573;--mute:#8A919B;--line:#ECE6DA;--teal:#2F6F73;--brick:#C2533F;--gold:#B8892E;--band:#D5E0DD;--away:#DAD9D6}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font:400 13px/1.55 "DM Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1160px;margin:0 auto;padding:0 32px}
+a,button.link{color:var(--teal);font:inherit;font-weight:600;background:none;border:0;cursor:pointer;text-decoration:none}
+a:hover,button.link:hover,button.link[aria-expanded=true]{text-decoration:underline;text-underline-offset:4px}
+:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:3px}
+form textarea:focus-visible{outline:0}   /* the line under the field shows focus */
+.button{font:inherit;font-weight:600;color:#fff;background:var(--teal);border:0;border-radius:999px;height:32px;padding:0 16px;cursor:pointer}
+.button:disabled{opacity:.5;cursor:default}
+.slate{color:var(--slate)}
+.b{font-weight:700}
+.num{font-variant-numeric:tabular-nums}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+/* a status is a word first; the colour under it only repeats the word */
+.s{font-weight:600;white-space:nowrap;text-decoration:underline 2px;text-underline-offset:4px}
+.s.quarantine{text-decoration-color:var(--brick)} .s.flag,.s.suppressed{text-decoration-color:var(--gold)} .s.repair{text-decoration-color:var(--line)}
+
+header{padding:22px 0}
+header .wrap{display:flex;align-items:baseline;gap:24px}
+header .mark{font:800 15px "Bricolage Grotesque",sans-serif;color:var(--ink);letter-spacing:-.02em;margin-right:auto}
+header a[aria-current]{color:var(--ink);text-decoration:underline;text-underline-offset:6px}
+
+.big{font-family:"Bricolage Grotesque","DM Sans",sans-serif;font-weight:800;letter-spacing:-.03em;line-height:.86}
+.big.count{font-size:clamp(120px,13.5vw,172px);display:flex;align-items:baseline;gap:14px;margin-left:-.035em}
+.big.count span{font:500 13px "DM Sans",sans-serif;letter-spacing:0;color:var(--slate)}
+.big.words{font-size:clamp(36px,5vw,60px);line-height:1;letter-spacing:-.025em;max-width:14em}
+
+form{display:flex;gap:16px;align-items:flex-end;border-bottom:1px solid var(--ink)}
+#ask form:focus-within{border-color:var(--teal);border-bottom-width:2px;margin-bottom:-1px}
+form textarea{flex:1;font:700 30px/1.25 "Bricolage Grotesque",sans-serif;letter-spacing:-.025em;color:var(--ink);background:none;border:0;outline:0;resize:none;overflow:hidden;padding:0 0 12px}
+form textarea::placeholder{color:var(--mute);opacity:1}
+form .button{margin-bottom:12px}
+#ask{padding-top:20vh}
+#chips{display:flex;flex-wrap:wrap;gap:8px 28px;margin-top:18px}
+#ask.answered{padding-top:12px}
+#ask.answered form{border-color:var(--line)}
+#ask.answered textarea{font:400 13px/1.55 "DM Sans",sans-serif;letter-spacing:0;padding-bottom:10px}
+#ask.answered form .button{background:none;color:var(--teal);padding:0;height:auto;margin-bottom:10px}
+#answer{padding:30px 0 64px}
+#answer .said{margin-top:22px;max-width:92ch}
+#answer .also{margin-top:4px;max-width:92ch;color:var(--slate)}
+#answer .links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 22px;margin-top:18px}
+#panel{margin-top:26px}
+
+#river svg{display:block;width:100%;overflow:visible}
+#river .draw{animation:draw .9s cubic-bezier(.65,0,.35,1) both}
+@keyframes draw{from{clip-path:inset(-8px 100% -8px -8px)}to{clip-path:inset(-8px)}}
+#river text{font:500 12px "DM Sans",sans-serif;fill:var(--slate);font-variant-numeric:tabular-nums}
+#river text.name{font-weight:700;fill:var(--ink)}
+#river [data-id]{cursor:pointer;outline:0}
+#river text.end{font-weight:700;fill:var(--ink)}
+#river g[role=button]:focus-visible .hit{stroke:var(--teal);stroke-width:2}
+#river path{transition:fill .15s,stroke .15s}
+#river .band{fill:var(--band)} #river .band.last{fill:var(--teal)} #river .band.none{fill:none;stroke:var(--gold);stroke-dasharray:4 4}
+#river .side{fill:none;stroke:var(--away)} #river .side.quarantine{stroke:var(--brick)}
+#river .focus [data-id]:not(.on) .band:not(.none){fill:#EFF2EF} #river .focus [data-id]:not(.on) .band.last{fill:#B5CAC9}
+#river .focus [data-id]:not(.on) .side{stroke:#EFEEEB} #river .focus [data-id]:not(.on) .side.quarantine{stroke:#EED3CC}
+#river .focus [data-id]:not(.on) text{opacity:.45}
+#why{min-height:200px;padding-top:12px}
+#why p{max-width:86ch}
+.foot{font-size:11px;color:var(--slate);margin-top:6px}
+
+table{border-collapse:collapse;width:100%}
+th{text-align:left;font-weight:500;color:var(--slate);font-size:11px;padding:0 20px 6px 0}
+td{padding:6px 20px 6px 0;border-top:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;padding-right:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+pre{font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--slate)}
+.tree{list-style:none} .tree .tree{padding-left:22px;border-left:1px solid var(--line);margin-left:3px} .tree li{padding:3px 0}
+
+td.what{width:36%}
+#run{padding:44px 0 80px} #run table{margin-top:40px}
+#run tr.open{cursor:pointer}
+#run tr.inner>td{border-top:0;padding:2px 0 22px 0}
+#catalog{padding:44px 0 80px}
+h2{font:700 13px "DM Sans",sans-serif;margin:52px 0 10px}
+.fields td:nth-child(3){overflow-wrap:anywhere;width:230px} .fields td:nth-child(4){width:150px} .fields td:nth-child(1){width:140px}
+.row{display:grid;grid-template-columns:190px minmax(0,1fr) 300px;gap:4px 32px;padding:10px 0;border-top:1px solid var(--line)}
+@media (max-width:900px){.fields td:nth-child(3){width:150px} .fields td:nth-child(4){width:92px} .fields td{padding-right:14px} .row{grid-template-columns:160px minmax(0,1fr)} .row>:nth-child(3){grid-column:2}}
+@media (max-width:560px){.wrap{padding:0 18px} .row{grid-template-columns:1fr} .row>:nth-child(3){grid-column:1} header .wrap{gap:16px}}
+</style>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Screens">
+  <a class="mark" href="#ask" id="home">Glasshouse</a>
+  <a href="#ask">Ask</a><a href="#run">Run</a><a href="#catalog">Catalog</a>
+</nav></header>
+<main class="wrap">
+  <section id="ask">
+    <h1 class="vh">Ask a question</h1>
+    <form id="form">
+      <label class="vh" for="q">Your question</label>
+      <textarea id="q" rows="1" maxlength="500" placeholder="How many patients…" autocomplete="off"></textarea>
+      <button class="button" id="go">Ask</button>
+    </form>
+    <div id="chips"></div>
+    <div id="answer" aria-live="polite" hidden></div>
+  </section>
+  <section id="run" hidden></section>
+  <section id="catalog" hidden></section>
+</main>
+
+<script>
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const fmt = n => n.toLocaleString('en-US');
+const many = (n, word) => `${fmt(n)} ${word}${n === 1 ? '' : 's'}`;
+
+// h('p', {class: 'x'}, 'text', node): every string becomes a text node, so nothing from the API is ever parsed as HTML.
+function h(tag, attrs = {}, ...kids) {
+  const svg = ['svg', 'g', 'path', 'rect', 'text', 'line'].includes(tag);
+  const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== false) el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat().filter(k => k !== null && k !== undefined && k !== false));
+  return el;
+}
+
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch(path, body && {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  } catch { throw new Error("The server didn't respond. Start it with: python -m glasshouse serve"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `The server returned ${r.status}, so nothing was counted.`);
+  return data;
+}
+
+const cache = {};
+const once = path => cache[path] ??= api(path).catch(e => { delete cache[path]; throw e; });
+const table = (heads, rows) => h('table', {}, h('thead', {}, h('tr', {}, heads.map(t => h('th', {class: t === 'Rows' ? 'n' : null}, t)))), h('tbody', {}, rows));
+
+/* ---------- ask ---------- */
+// The session ID keeps the differencing guard's memory across questions, and across a reload.
+let session = sessionStorage.getItem('session') || newSession();
+let asked = 0;
+function newSession() {
+  const id = 's-' + crypto.randomUUID().slice(0, 8);
+  sessionStorage.setItem('session', id);
+  return id;
+}
+function fit() { $('q').style.height = 'auto'; $('q').style.height = $('q').scrollHeight + 'px'; }
+function rest() { asked++; $('ask').classList.remove('answered'); $('answer').hidden = true; $('chips').hidden = false; $('go').disabled = false; $('q').value = ''; fit(); $('q').focus(); }
+function edit() { $('q').focus(); $('q').select(); }
+
+async function ask(question) {
+  if (!question.trim()) return $('q').focus();
+  const mine = ++asked;
+  $('q').value = question;
+  $('ask').classList.add('answered');
+  $('chips').hidden = true; $('answer').hidden = false; $('go').disabled = true;
+  fit();
+  const wait = h('p', {class: 'slate'}, 'Counting…');
+  $('answer').replaceChildren(wait);
+  const slow = setTimeout(() => { wait.textContent = 'Still counting…'; }, 8000);
+  try {
+    const a = await api('/ask', {question, session_id: session});
+    if (mine === asked) show(a);
+  } catch (e) {
+    if (mine === asked) $('answer').replaceChildren(...words('Nothing was counted.', [e.message]), h('p', {class: 'links'}, action('Try again', () => ask(question))));
+  } finally {
+    clearTimeout(slow);
+    if (mine === asked) $('go').disabled = false;
+  }
+}
+
+// A block of words in the number's place: what happened, why, and the one next action.
+const words = (head, body) => [h('h2', {class: 'big words', style: 'margin:0'}, head), h('p', {class: 'said'}, ...body)];
+const action = (label, act) => h('button', {class: 'button', onclick: act}, label);
+const status = (kind, word) => h('span', {class: `s ${kind}`}, word);
+const plain = text => text.replace(/\s*\[(r-\w+ step \d+|lineage step [^\]]+)\]/g, '');
+
+function show(a) {
+  const r = a.result, links = [['trace', () => tracePanel(a)], ['source', () => sourcePanel(a)]];
+  let body, next = action('Change the question', edit);
+  if (a.action === 'clarify') {
+    const open = a.variants.filter(v => v.status === 'released');
+    body = words('Which definition do you mean?', ['The choice changes this answer. Name one of these in your question.']);
+    body.push(h('div', {style: 'margin-top:20px'}, table(['Definition', 'What it counts', 'Patients'],
+      open.map(v => h('tr', {}, h('td', {class: 'b'}, v.name.replaceAll('_', ' ')), h('td', {}, v.description), h('td', {class: 'num'}, fmt(v.value)))))));
+  } else if (r?.refused) {
+    body = words("I can't answer both.", [status('quarantine', 'Refused'), '. ', plain(a.text).replace(/^Refused\.\s*/, '')]);
+    links.push(['new session', () => { session = newSession(); rest(); }]);
+  } else if (r?.suppressed) {
+    body = words('Too few to show.', [status('suppressed', 'Suppressed'), '. ', a.text.replace(/^Suppressed\.\s*/, '')]);
+  } else if (a.action === 'refuse') {
+    body = words("That's not in the catalog.", [status('quarantine', 'Refused'), '. ', a.text.split(' Fields that exist:')[0]]);
+    next = action('See what you can ask', () => { location.hash = 'catalog'; });
+  } else if (a.action === 'budget_exhausted') {
+    body = words('I stopped before an answer.', [a.text]);
+  } else {
+    next = null;
+    links.splice(1, 0, ['lineage', () => lineagePanel(a)]);
+    const by = a.spec.group_by.map(g => g.replaceAll('_', ' ')).join(' and ');
+    const more = a.variants.length ? a.text.replace(/^[\d,]+ patients, \S+ definition\.\s*/, '') : a.agent_note;
+    body = r.cells.length
+      ? [h('h2', {class: 'big words', style: 'margin:0'}, `Patients by ${by}`), h('p', {class: 'said'}, a.counted), cells(r.cells, by)]
+      : [h('h2', {class: 'big count', style: 'margin-top:0;margin-bottom:0'}, fmt(r.value), h('span', {}, 'patients')), h('p', {class: 'said'}, a.counted),
+         more && h('p', {class: 'also'}, more)];
+  }
+  const panel = h('div', {id: 'panel'});
+  const toggles = [];
+  const toggle = (label, cls, build) => {
+    const b = h('button', {class: cls, 'aria-expanded': 'false', onclick: async () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      toggles.forEach(t => t.setAttribute('aria-expanded', 'false'));
+      panel.replaceChildren();
+      if (!open) return;
+      b.setAttribute('aria-expanded', 'true');
+      let content;
+      try { content = await build(); } catch (e) { content = h('p', {}, e.message); }
+      if (b.getAttribute('aria-expanded') !== 'true') return;
+      panel.replaceChildren(content);
+      content.dispatchEvent(new Event('shown'));
+      content.querySelector('svg')?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+    }}, label);
+    toggles.push(b);
+    return b;
+  };
+  $('answer').replaceChildren(...body.filter(Boolean),
+    h('p', {class: 'links'}, next ?? toggle('Where did this come from?', 'button', () => riverPanel(a)), links.map(([label, build]) => label === 'new session' ? h('button', {class: 'link', onclick: build}, label) : toggle(label, 'link', build))), panel);
+}
+
+const cells = (list, by) => h('div', {style: 'margin-top:20px;max-width:420px'}, table([by[0].toUpperCase() + by.slice(1), 'Patients'], list.map(c =>
+  h('tr', {}, h('td', {}, Object.values(c.group).map(v => v ?? 'not recorded').join(' · ')),
+    h('td', {class: 'num'}, c.suppressed ? status('suppressed', 'too few to show') : fmt(c.value))))));
+
+/* ---------- the quiet panels ---------- */
+async function tracePanel(a) {
+  const steps = await once('/trace/' + a.run_id);
+  return h('div', {}, h('p', {class: 'slate', style: 'margin-bottom:14px'}, `Run ${a.run_id}. What executed, step by step, not what a model says it did.`),
+    table(['Step', 'What ran', 'Size gate', 'Differencing guard', 'Released'], steps.map(s => h('tr', {},
+      h('td', {class: 'num'}, s.step),
+      h('td', {}, s.kind.replaceAll('_', ' ') + (s.terminal_action ? `: ${s.terminal_action.replaceAll('_', ' ')}` : ''),
+        s.detail && h('div', {class: 'slate'}, plain(s.detail)),
+        s.sql && h('details', {}, h('summary', {style: 'color:var(--teal);font-weight:600;cursor:pointer'}, 'SQL'), h('pre', {}, s.sql))),
+      h('td', {}, s.suppression || 'n/a'), h('td', {}, (s.guard || 'n/a').replaceAll('_', ' ')),
+      h('td', {class: 'num'}, s.released_value !== null ? fmt(s.released_value) : s.released_cells ? 'by group' : 'nothing')))));
+}
+
+async function sourcePanel(a) {
+  const run = await once('/run');
+  return h('div', {}, h('p', {}, a.note + (r => r && !r.refused && !r.suppressed ? ' Code computed the number, not a model.' : '')(a.result)), a.sanitized && h('p', {}, 'An instruction inside the question was ignored.'),
+    h('p', {class: 'slate'}, `Batch ${run.batch_id} · ` + run.layers[0].files.map(f => `${f.file} ${fmt(f.rows)} rows`).join(' · ')),
+    a.spec && h('pre', {style: 'margin-top:12px'}, JSON.stringify(a.spec, null, 2)));
+}
+
+const LINES = 12;
+const lineText = e => `${many(e.rows, 'row')} in ${e.file} · lines ${e.lines.slice(0, LINES).join(', ')}` + (e.rows > LINES ? ` and ${fmt(e.rows - LINES)} more` : '');
+
+// The river as text: the same numbers, in the same order, as nested lists.
+async function lineagePanel(a) {
+  const x = await once('/lineage/' + a.run_id);
+  const items = [
+    ...x.steps.toReversed().map(s => [h('span', {class: 'b num'}, s.patients === null ? 'withheld' : many(s.patients, 'patient')), ` ${s.id} · ${s.label}`,
+      s.left ? h('span', {class: 'slate'}, ` · ${fmt(s.left)} left here`) : '', ...x.evidence.filter(e => e.step === s.id).map(e => h('div', {class: 'slate num'}, lineText(e)))]),
+    ...x.layers.toReversed().map(l => [h('span', {class: 'b num'}, many(l.rows, 'row')), ` ${l.id}`,
+      ...(l.id === 'silver' ? x.rules.filter(r => r.action === 'quarantine').map(r => h('div', {}, status('quarantine', 'quarantined'), ` ${fmt(r.rows)} · ${r.rule_id} ${r.name.toLowerCase()}`)) : [])])];
+  return items.reduceRight((inner, item) => h('ul', {class: 'tree'}, h('li', {}, ...item, inner)), null);
+}
+
+/* ---------- the river ---------- */
+const NAMES = {source: 'source', bronze: 'bronze', silver: 'silver', gold: 'gold'};
+
+async function riverPanel(a) {
+  const x = await once('/lineage/' + a.run_id);
+  const box = h('div', {}), why = h('div', {id: 'why', 'aria-live': 'polite'});
+  let pinned = null, drawn = 0;
+  const pick = (id, pin) => {
+    if (pin) pinned = pinned === id ? null : id;
+    const at = pin ? pinned : id ?? pinned;
+    box.querySelector('svg').classList.toggle('focus', at !== null);
+    box.querySelectorAll('[data-id]').forEach(g => g.classList.toggle('on', g.dataset.id === at));
+    box.querySelectorAll('[role=button]').forEach(g => g.setAttribute('aria-pressed', g.dataset.id === pinned));
+    why.replaceChildren(at === null ? h('p', {class: 'slate'}, 'Pick a stage to see what left there, and why.' + (x.steps.length ? '' : " Patients aren't drawn for a grouped answer: a total beside a group that's too small to show would give that group away.")) : explain(x, at));
+  };
+  const draw = animate => {
+    if (!box.clientWidth || (box.clientWidth === drawn && !animate)) return;
+    drawn = box.clientWidth;
+    box.replaceChildren(river(x, drawn, pick, animate));
+    pick(pinned, false);
+  };
+  const root = h('div', {id: 'river'}, box,
+    why, h('p', {class: 'foot'}, 'Band widths are square-root scaled within each half. Side streams have a minimum width, so theirs are indicative. Every count is exact. The same path as text is under lineage.'));
+  root.addEventListener('shown', () => { draw(!matchMedia('(prefers-reduced-motion: reduce)').matches); new ResizeObserver(() => draw(false)).observe(box); }, {once: true});
+  return root;
+}
+
+function river(x, W, pick, animate) {
+  const TOP = 52, BAND = 104, MID = TOP + BAND / 2, END = 206, H = 226;
+  const seam = x.steps.length ? 34 : 0, cols = x.layers.length + x.steps.length, w = (W - seam) / cols;
+  const scale = (n, max) => Math.max(4, BAND * Math.sqrt(n / max));
+  let last = BAND;
+  const stages = [
+    ...x.layers.map((l, i) => ({id: l.id, name: NAMES[l.id], count: l.rows, unit: 'row', x: i * w, h: scale(l.rows, x.layers[0].rows),
+      out: l.id === 'silver' ? x.rules.filter(r => r.action === 'quarantine').map(r => ({n: r.rows, kind: 'quarantine', word: ' quarantined'})) : []})),
+    ...x.steps.map((s, i) => ({id: s.id, name: s.id, count: s.patients, unit: 'patient', x: (i + x.layers.length) * w + seam,
+      h: last = s.patients === null ? last : scale(s.patients, x.steps[0].patients ?? s.patients),   // a withheld step draws at the last known width
+      out: s.left ? [{n: s.left, kind: 'left', word: ''}] : []}))];
+  const svg = h('svg', {height: H, class: animate ? 'draw' : null, role: 'group', 'aria-label': 'Rows from source to gold, then patients from gold to the answer. Each stage is a button.'});
+  const under = h('g', {}), all = h('g', {}, under);   // side streams sit under the band, so they appear to leave it
+  svg.append(all);
+
+  stages.forEach((s, i) => {
+    const prev = stages[i - 1], next = stages[i + 1];
+    const joined = next && next.unit === s.unit, flat = s.x + w * .5, end = s.x + w;
+    const h2 = joined ? next.h : s.h, t1 = MID - s.h / 2, b1 = MID + s.h / 2, t2 = MID - h2 / 2, b2 = MID + h2 / 2, m = (flat + end) / 2;
+    const d = `M${s.x},${t1} L${flat},${t1} C${m},${t1} ${m},${t2} ${end},${t2} L${end},${b2} C${m},${b2} ${m},${b1} ${flat},${b1} L${s.x},${b1} Z`;
+    const count = s.count === null ? 'withheld' : fmt(s.count);
+    const g = h('g', {role: 'button', tabindex: 0, 'data-id': s.id, 'aria-label': `${s.name}: ${s.count === null ? 'count withheld' : many(s.count, s.unit)}` + s.out.map(o => `, ${fmt(o.n)}${o.word || ' left here'}`).join(''),
+      onmouseenter: () => pick(s.id, false), onmouseleave: () => pick(null, false), onfocus: () => pick(s.id, false), onblur: () => pick(null, false),
+      onclick: () => pick(s.id, true), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(s.id, true); } }},
+      h('rect', {class: 'hit', x: s.x - 7, y: -4, width: w - 1, height: H + 2, rx: 3, fill: 'transparent'}));
+    const side = h('g', {'data-id': s.id, onmouseenter: () => pick(s.id, false), onmouseleave: () => pick(null, false), onclick: () => pick(s.id, true)});
+    under.append(side);
+    s.out.forEach((o, k) => {   // side streams peel off the lower edge of the stage before
+      const sw = s.unit === 'patient' ? Math.min(22, scale(o.n, x.steps[0].patients)) : 6;
+      const x0 = prev.x + w * .5, y0 = MID + prev.h / 2 - sw / 2, xe = s.x + 10 + k * 46;
+      side.append(h('path', {d: `M${x0},${y0} C${(x0 + xe) / 2},${y0} ${xe},${y0} ${xe},${END}`, class: `side ${o.kind}`, 'stroke-width': sw}),
+        h('text', {x: xe + sw / 2 + 5, y: END}, fmt(o.n) + (s.out.length === 1 ? o.word : '')));
+    });
+    g.append(h('path', {d, class: 'band' + (s.count === null ? ' none' : seam && i === stages.length - 1 ? ' last' : '')}),
+      h('text', {x: s.x, y: 14, class: 'name'}, s.name), h('text', {x: s.x, y: 31, class: seam && i === stages.length - 1 ? 'end' : null}, count));
+    all.append(g);
+  });
+  if (seam) {   // rows and patients can't share a scale, so the river breaks here
+    const at = x.layers.length * w + seam / 2;
+    all.append(h('line', {x1: at, x2: at, y1: 0, y2: END, stroke: 'var(--mute)', 'stroke-dasharray': '2 4'}),
+      h('text', {x: at - 6, y: H, 'text-anchor': 'end'}, 'counted in rows'), h('text', {x: at + 6, y: H}, 'counted in patients'));
+  }
+  return svg;
+}
+
+// What one stage did: its rule, and the rows behind it.
+function explain(x, id) {
+  const layer = x.layers.find(l => l.id === id), step = x.steps.find(s => s.id === id);
+  if (step) return h('div', {},
+    h('p', {class: 'b'}, `${step.id} · ${step.label}`),
+    h('p', {}, step.patients === null ? `Withheld. This count is under ${x.min_cell}, or it's within ${x.min_cell} patients of another number in this session, so showing it could single people out.`
+      : step.left ? `${many(step.left, 'patient')} left here. ${many(step.patients, 'patient')} stayed.` : `${many(step.patients, 'patient')}. Nobody left here.`),
+    h('p', {class: 'slate'}, step.rule),
+    ...x.evidence.filter(e => e.step === id).map(e => h('p', {class: 'slate num', style: 'margin-top:10px'}, lineText(e))));
+  const box = h('div', {}), about = [h('p', {class: 'b'}, `${id} · ${many(layer.rows, 'row')}`), h('p', {}, layer.note)];
+  if (id !== 'silver') box.append(...about, h('p', {class: 'slate num'}, layer.files.map(f => `${f.file} ${fmt(f.rows)}`).join(' · ')));
+  else {
+    for (const r of x.rules.filter(r => r.action === 'quarantine')) {
+      const rows = h('div', {style: 'margin:10px 0 18px'});
+      box.append(h('p', {}, h('span', {class: 'b'}, `${r.rule_id} · ${r.name.toLowerCase()}`), ' · ', status('quarantine', 'quarantined'), ` ${fmt(r.rows)}`), h('p', {class: 'slate'}, r.description), rows);
+      ruleRows(r.rule_id, r.action, 5).then(t => rows.replaceChildren(t));
+    }
+    const kept = x.rules.filter(r => r.action !== 'quarantine');
+    box.append(...about, h('p', {class: 'slate'}, `Kept, but marked by ${kept.length} other rules. `, h('a', {href: '#run'}, 'See every rule')));
+  }
+  return box;
+}
+
+async function ruleRows(id, action, limit) {
+  let d;
+  try { d = await once(`/rules/${id}/rows?action=${action}`); } catch (e) { return h('p', {}, e.message); }
+  if (!d.total) return h('p', {class: 'slate'}, "This rule applies to every row of its kind, so there's no list of single rows.");
+  const shown = d.rows.slice(0, limit);
+  return h('div', {}, table(['File', 'Line', 'What', 'Reason'], shown.map(r => h('tr', {}, h('td', {}, r.file), h('td', {class: 'num'}, r.line), h('td', {class: 'what'}, r.what), h('td', {}, r.reason)))),
+    h('p', {class: 'foot'}, `${fmt(shown.length)} of ${many(d.total, 'row')}. Dates and IDs are withheld here.`));
+}
+
+/* ---------- run ---------- */
+const DONE = {quarantine: 'quarantined', flag: 'flagged, kept', repair: 'repaired, kept'};
+async function runScreen() {
+  const d = await once('/run');
+  const body = [];
+  for (const r of d.rules) {
+    const inner = h('tr', {class: 'inner', hidden: true}, h('td', {colspan: 4}));
+    const name = `${r.rule_id} · ${r.name}`;
+    const button = r.rows ? h('button', {class: 'link', style: 'text-align:left', 'aria-expanded': 'false', onclick: async () => {
+      inner.hidden = !inner.hidden;
+      button.setAttribute('aria-expanded', String(!inner.hidden));
+      if (!inner.hidden) inner.firstChild.replaceChildren(h('p', {class: 'slate', style: 'max-width:86ch;margin-bottom:12px'}, r.description), await ruleRows(r.rule_id, r.action, 50));
+    }}, name) : name;
+    body.push(h('tr', {class: r.rows ? 'open' : 'slate', onclick: e => r.rows && e.target !== button && button.click()}, h('td', {}, button), h('td', {}, r.kahn_category), h('td', {}, r.rows ? status(r.action, DONE[r.action]) : DONE[r.action]), h('td', {class: 'n'}, fmt(r.rows))), inner);
+  }
+  return [h('h1', {class: 'big words', style: 'max-width:none'}, `${fmt(d.rows_in)} rows in, ${fmt(d.rows_out)} out.`),
+    h('p', {class: 'said', style: 'margin-top:20px'}, `${many(d.quarantined, 'row')} quarantined, each with its rule, file and line. Batch ${d.batch_id}.`),
+    table(['Rule', 'Kahn category', 'Action', 'Rows'], body)];
+}
+
+/* ---------- catalog ---------- */
+async function catalogScreen() {
+  const d = await once('/catalog');
+  const row = (a, b, c) => h('div', {class: 'row'}, h('div', {class: 'b'}, a), h('div', {}, b), h('div', {class: 'slate'}, c || ''));
+  const spec = s => [s.cohort && `cohort ${s.cohort}${s.cohort_variant ? ' ' + s.cohort_variant : ''}`, ...(s.filters || []).map(f => `${f.field} ${f.operator} ${f.value}`), s.group_by?.length && `by ${s.group_by.join(', ')}`].filter(Boolean).join(' · ') || 'no filter';
+  return [h('h1', {class: 'big words'}, `${d.fields.length} fields you can ask about.`),
+    h('p', {class: 'said', style: 'margin-top:20px;max-width:86ch'}, `One metric, ${d.metrics[0].name}. ${d.metrics[0].description} Each description is written next to the code that builds the field.`),
+    h('h2', {}, 'Fields'), h('div', {class: 'fields'}, table(['Field', 'What it is', 'Derived from', 'Shaped by', 'Rows'], d.fields.map(f => h('tr', {},
+      h('td', {class: 'b'}, f.name), h('td', {}, f.description), h('td', {class: 'slate'}, f.derived_from.map(s => h('div', {}, s.replace('bronze_', '')))),
+      h('td', {class: 'slate'}, f.rules.map(r => r.slice(3)).join(' ')), h('td', {class: 'n'}, f.row_count === null ? 'withheld' : fmt(f.row_count)))))), h('p', {class: 'foot'}, 'Shaped by lists rule numbers: 001 is SR-001, under Run.'),
+    h('h2', {}, 'Verified queries'), ...d.verified_queries.map(v => row(v.name, h('button', {class: 'link', style: 'text-align:left', onclick: () => { location.hash = 'ask'; ask(v.question); }}, v.question), spec(v.spec))),
+    ...d.cohorts.flatMap(c => [h('h2', {}, `Cohort ${c.id}, version ${c.version}`), row('definition', c.description), row('entry', c.entry.name, c.entry.rule),
+      ...c.criteria.map(k => row(k.id, k.name, k.rule)), row('exit', c.exit.note, c.exit.specified ? '' : 'missing from the brief'),
+      ...c.variants.map(v => row(v.name, v.description, 'declared variant'))]),
+    h('h2', {}, 'What we left out, and why'), ...d.excluded.map(e => row(e.name, e.reason, e.columns.join(', ')))];
+}
+
+/* ---------- screens ---------- */
+const SCREENS = {run: runScreen, catalog: catalogScreen};
+async function route() {
+  const at = ['run', 'catalog'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ask';
+  for (const id of ['ask', 'run', 'catalog']) $(id).hidden = id !== at;
+  document.querySelectorAll('nav a:not(.mark)').forEach(a => a.hash === '#' + at ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  scrollTo(0, 0);
+  if (at === 'ask') return fit();
+  if ($(at).childElementCount) return;
+  try { $(at).replaceChildren(...await SCREENS[at]()); } catch (e) { $(at).replaceChildren(h('h1', {class: 'big words'}, 'Nothing to show yet.'), h('p', {class: 'said', style: 'margin-top:20px'}, e.message)); }
+}
+addEventListener('hashchange', route);
+$('home').addEventListener('click', rest);
+$('q').addEventListener('input', fit);
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('go').disabled) ask($('q').value); } });
+$('form').addEventListener('submit', e => { e.preventDefault(); ask($('q').value); });
+api('/suggestions').then(list => $('chips').replaceChildren(...list.map(s => h('button', {class: 'link', onclick: () => ask(s.question)}, s.label[0].toUpperCase() + s.label.slice(1))))).catch(() => {});
+document.fonts?.ready.then(fit);
+route();
+if (!location.hash || location.hash === '#ask') $('q').focus();
+</script>
+</body>
+</html>

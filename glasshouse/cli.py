@@ -52,6 +52,14 @@ def run(
 
 
 @app.command()
+def serve(port: Annotated[int, typer.Option("--port", help="Port on this machine.")] = 8000) -> None:
+    """Serve the API and the page on http://127.0.0.1:PORT."""
+    import uvicorn
+
+    uvicorn.run("glasshouse.api:app", host="127.0.0.1", port=port, log_level="warning")
+
+
+@app.command()
 def ask(
     questions: Annotated[list[str], typer.Argument(help="One or more questions, answered in order in one session.")],
     session: Annotated[str | None, typer.Option("--session", help="Session ID, to keep the guard log across calls.")] = None,

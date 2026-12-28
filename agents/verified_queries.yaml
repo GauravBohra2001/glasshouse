@@ -60,6 +60,7 @@ queries:
     question: how many patients aged 18+ when they started metformin, with type 2 diabetes, had at least one HbA1c above 5.7% taken after their first metformin date?
     expected: clarify
     onboarding: true
+    chip: the research question
     spec: { cohort: CH-001 }
   - name: research_cohort_baseline
     question: how many patients are in the research cohort, baseline definition

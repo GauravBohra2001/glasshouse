@@ -167,6 +167,32 @@ def members(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> list[int]:
     return [r[0] for r in con.execute(f"WITH {', '.join(ctes)} SELECT patient_key FROM {last} ORDER BY 1", params).fetchall()]
 
 
+def step_members(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> list[set[int]]:
+    """The patient_key set after the entry event, then after each inclusion criterion."""
+    ctes, params, _ = _chain(con, spec)
+    return [{r[0] for r in con.execute(f"WITH {', '.join(ctes)} SELECT patient_key FROM s{i}", params).fetchall()}
+            for i in range(len(spec.inclusion_criteria) + 1)]
+
+
+def evidence_sql(con: duckdb.DuckDBPyConnection, spec: CohortSpec, criterion: Criterion | None) -> tuple[str, list[object]]:
+    """SQL for the source lines that put final members past one criterion, or past the entry event when None."""
+    ctes, params, _ = _chain(con, spec)
+    ev = spec.entry_event
+    table, match = (ev.table, ev.match) if criterion is None else (criterion.table, criterion.match)
+    where = " AND ".join(_condition(m, "x", _columns(con, table), params) for m in match)
+    if criterion is None:
+        where += f' AND x."{ev.date_field}" = e.entry_date'
+    return (f"WITH {', '.join(ctes)} SELECT x._src_file, x._src_line FROM {table} x "
+            f"JOIN s{len(spec.inclusion_criteria)} e USING (patient_key) WHERE {where}"), params
+
+
+def match_text(match: list[Match]) -> str:
+    """A criterion's rule in words, from the YAML: 'code 4548-4 · value above 5.7 · obs date on a later day than entry date'."""
+    words = {"eq": "", "neq": "not ", "gt": "above ", "gte": "at or above ", "lt": "below ", "lte": "at or below ",
+             "icontains": "contains ", "gt_day": "on a later day than ", "gte_day": "on or after "}
+    return " · ".join(f"{m.field.replace('_shifted', '').replace('_num', '').replace('_', ' ')} {words[m.operator]}{str(m.value).replace('_', ' ')}" for m in match)
+
+
 def apply_variant(spec: CohortSpec, variant: Variant) -> CohortSpec:
     if variant.override is None:
         return spec

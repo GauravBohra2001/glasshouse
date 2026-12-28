@@ -51,6 +51,23 @@ def test_clarify_does_not_fire_on_an_unambiguous_question(env, question: str) ->
     assert agent.answer(con, sem, question, Guard(con, "s")).action == "answer"
 
 
+def test_a_guard_refusal_keeps_the_guards_words_not_the_models(env) -> None:
+    con, sem = env
+    g = Guard(con, "s")
+    agent.answer(con, sem, Q, g)
+    a = agent.answer(con, sem, Q + " and are not aged 18-29", g,
+                     model=scripted([query(T2DM, NOT_18_29), refuse("it differs by a handful")]))
+    assert a.action == "refuse" and a.result.refused and "handful" not in a.text
+    assert a.text.startswith("Refused.") and Q in a.result.prior_question
+
+
+def test_the_reply_says_what_was_counted(env) -> None:
+    con, sem = env
+    assert agent.answer(con, sem, Q, Guard(con, "s")).counted == "Patients whose condition code is Diabetes (44054006)."
+    assert agent.answer(con, sem, "how many patients are there", Guard(con, "s")).counted == "Every patient in the data."
+    assert agent.answer(con, sem, "what is the average hba1c", Guard(con, "s")).counted is None
+
+
 def test_model_cannot_answer_an_ambiguous_cohort(env) -> None:
     """The output validator sends an answer on an ambiguous cohort back. It is never reported as a count:
     the model keeps trying, its retries run out, and the rule-based model clarifies instead."""
