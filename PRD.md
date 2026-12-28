@@ -154,10 +154,11 @@ Quarantine checks run in this order, and a row is quarantined by the first it fa
 | SR-010 | Event after death | Plausibility, temporal | flag | 2,222 (141 medication starts, 2,081 observations) |
 | SR-011 | STOP before START | Plausibility, temporal | flag | 70 medications |
 | SR-012 | Conflicting values at the same instant: same patient, encounter, code, description and timestamp, different values. Exempt: 75325-1, 21908-9, 29303009, which legitimately carry several | Plausibility, uniqueness | flag | 1,030 |
-| SR-013 | Unit label contradicts magnitude, e.g. globulin 10834-0 labelled g/L with g/dL values. Never converted by label | Conformance, value | flag | 12,773 |
+| SR-013 | Unit label contradicts magnitude, e.g. globulin 10834-0 labelled g/L with g/dL values. Never converted or relabelled by label: that would corrupt every row (stated decision, D14) | Conformance, value | flag | 12,773 |
 | SR-014 | Timestamp normalized to UTC wall clock: strict `strptime`, naive TIMESTAMP, calendar date = first 10 characters as written | Conformance, value | repair | every timestamp row |
-| SR-015 | Drug name normalized to one spelling per RxNorm code (tall-man casing: PACLitaxel, medroxyPROGESTERone, oxyCODONE) | Conformance, value | repair | 519 |
+| SR-015 | Drug name normalized to one generic name per RxNorm code: the most frequent spelling (tall-man casing: PACLitaxel, medroxyPROGESTERone, oxyCODONE), with bracketed brands (`[Epogen]`, `[Humalog]`) and `NDA…` prefixes removed | Conformance, value | repair | 71,790 (63,828 brand brackets, 7,443 NDA prefixes, 519 casing) |
 | SR-016 | Sentinel value read as NULL: the literal string `'null'` in UNITS | Conformance, value | repair | 1,539 |
+| SR-017 | Unit label normalized to the code's own unit, only where the code defines it: eGFR (LOINC 33914-3, per 1.73 m2) `mL/min` becomes `mL/min/{1.73_m2}`. Values unchanged | Conformance, value | repair | 14,640 |
 
 Repairs and flags never drop a row. Each repaired or flagged row gets one `silver_flags` row with the rule ID and a detail string.
 

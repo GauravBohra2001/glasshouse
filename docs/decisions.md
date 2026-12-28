@@ -143,3 +143,13 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 **Trade-off.** The no-key path now refuses some questions a person would find clear ("how many patients started insulin" refuses on "insulin" unless the drug's label matches). A refusal that names the word is recoverable; a silently wrong count is not. The AI path does not have this rigidity.
 
+---
+
+## D14 · Unit labels are normalized only where the code defines the unit
+
+**Context.** P3 asks for one unit per test. Two codes carry two unit labels. eGFR (LOINC 33914-3) appears as `mL/min/{1.73_m2}` on 17,164 rows and `mL/min` on 14,640. Globulin (10834-0) appears as `g/L` on 12,773 rows and `g/dL` on 10.
+
+**Decision.** SR-017 relabels eGFR `mL/min` to `mL/min/{1.73_m2}` and changes no value. The code itself is "Glomerular filtration rate/1.73 sq M.predicted": its values are already per 1.73 m2, so the shorter label is a variant, not a different quantity. After the run every eGFR row carries one unit, and a check against bronze finds 0 changed values. Globulin is deliberately left as it is. Its `g/L` label contradicts values of 2.0 to 3.5, which are g/dL magnitudes (g/L would be 20 to 35), so converting or relabelling by label would corrupt all 12,773 rows. SR-013 flags them instead. A rule may only normalize a unit when the code defines it, never because a label says so.
+
+**Still open.** ALT, AST and alkaline phosphatase (1742-6, 1920-8, 6768-6) carry `U/L` and `[iU]/L`, which are the same unit written two ways. They are not yet collapsed.
+

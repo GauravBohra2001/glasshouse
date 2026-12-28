@@ -113,15 +113,23 @@ RULES: list[Rule] = [
          "Source timestamps end in Z. They are parsed as naive UTC with strict strptime, and the calendar date "
          "is the first 10 characters as written. Never cast through TIMESTAMPTZ.",
          count_sql="SELECT (SELECT count(*) FROM silver_medications) + (SELECT count(*) FROM silver_observations)"),
-    Rule("SR-015", "Drug name normalised to one name per RxNorm code", "Conformance, value", "repair",
-         "Where one RxNorm code carries several spellings (tall-man casing such as PACLitaxel), "
-         "every row takes the most frequent spelling for that code.",
+    Rule("SR-015", "Drug name normalised to one generic name per RxNorm code", "Conformance, value", "repair",
+         "Every row of an RxNorm code takes one generic name: the most frequent spelling for that code (so tall-man "
+         "casing such as PACLitaxel collapses), with brand forms removed: a bracketed brand such as [Epogen] and an "
+         "NDA prefix such as NDA020503.",
          rows_sql={"medications": "SELECT _src_file, _src_line, '''' || DESCRIPTION || ''' -> ''' || description_canon "
                    "|| '''' AS detail FROM stg_medications WHERE _rule_id IS NULL AND DESCRIPTION <> description_canon"}),
     Rule("SR-016", "Sentinel value read as NULL", "Conformance, value", "repair",
          f"A literal sentinel string ({_quoted(config.SENTINELS)}) stands for a missing value. It becomes NULL, never 0.",
          rows_sql={"observations": "SELECT _src_file, _src_line, 'UNITS ''' || UNITS || ''' -> NULL' AS detail "
                    f"FROM stg_observations WHERE _rule_id IS NULL AND UNITS IN ({_quoted(config.SENTINELS)})"}),
+    Rule("SR-017", "Unit label normalised to the code's own unit", "Conformance, value", "repair",
+         "Where one code carries two labels for the same unit, every row takes the unit the code defines. "
+         "Applied only where the code itself defines the unit (eGFR, LOINC 33914-3, per 1.73 m2); never by label "
+         "alone, so globulin stays flagged by SR-013 and unconverted. Values are not changed.",
+         rows_sql={"observations": "SELECT _src_file, _src_line, CODE || ' UNITS ''' || units_clean || ''' -> ''' "
+                   "|| units_out || '''' AS detail FROM stg_observations WHERE _rule_id IS NULL "
+                   "AND units_out IS DISTINCT FROM units_clean AND NOT (_is_hba1c AND lower(units_clean) = 'mmol/mol')"}),
     Rule("SR-008", "Patient with no clinical observations", "Completeness, atemporal", "flag",
          "A valid patient whose only observations, if any, are QALY, DALY, QOLS or cause of death.",
          rows_sql={"patients": "SELECT p._src_file, p._src_line, 'no clinical observations' AS detail FROM silver_patients p "

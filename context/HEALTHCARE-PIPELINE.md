@@ -32,8 +32,9 @@ Corrected on 28 Dec against a full profile of the data. `glasshouse/rules.py` is
 | SR-012 | Conflicting values at the same instant | Plausibility, uniqueness | flag |
 | SR-013 | Unit label contradicts magnitude | Conformance, value | flag |
 | SR-014 | Timestamp normalized to UTC wall clock | Conformance, value | repair |
-| SR-015 | Drug name normalized to one spelling per RxNorm code | Conformance, value | repair |
+| SR-015 | Drug name normalized to one generic name per RxNorm code (casing, brand brackets, NDA prefixes) | Conformance, value | repair |
 | SR-016 | Sentinel value read as NULL | Conformance, value | repair |
+| SR-017 | Unit label normalized to the code's own unit (eGFR) | Conformance, value | repair |
 
 Seven of the eight cells are populated. **Completeness, temporal is empty**: SR-008 was filed there, but "no observations at all" is atemporal. The honest candidate is a living patient with no clinical record since 2020 (194 on the real data); it is not built. SR-009 is the check Gaurav already ran at the Medicare project (TOT_BENES against AGED plus DISABLED, 99.3% match); here it reconciles on 371,210 of 371,210 rows.
 
@@ -116,7 +117,7 @@ SCD2 and `change_hash` do **not** apply here, because the source is a one-shot e
 
 ## 6. What this changes in the build
 
-1. Rule IDs carry a Kahn category. The quarantine log groups by it. Sixteen rules, seven of eight cells (completeness, temporal is empty, see section 1).
+1. Rule IDs carry a Kahn category. The quarantine log groups by it. Seventeen rules, seven of eight cells (completeness, temporal is empty, see section 1).
 2. The cohort is a versioned YAML artifact with entry, inclusion and exit sections, and the missing exit criterion is called out.
 3. Privacy claims are Expert Determination, never Safe Harbor, and the offset is treated as PHI with the key uncommitted.
 4. The differencing guard gets built, not just written, and becomes the feature of our own.

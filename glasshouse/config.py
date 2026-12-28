@@ -66,6 +66,16 @@ MULTI_VALUED_OBS_CODES = ("75325-1", "21908-9", "29303009")
 # Never listed in semantic.yaml and refused by the query path.
 SPECIAL_CATEGORY_OBS_CODES = ("55277-8", "76690-7", "71802-3", "28245-9", "69453-9")
 
+# SR-015: brand forms stripped from a drug name, leaving the generic name: "[Epogen]" anywhere, "NDA020503 " in front.
+BRAND_BRACKET = r"\s*\[[^\]]*\]"
+NDA_PREFIX = r"^NDA\d+\s+"
+
+# SR-017: (code, unit label as written, the code's own unit). Only where the code defines the unit: LOINC 33914-3
+# is "Glomerular filtration rate/1.73 sq M.predicted", already per 1.73 m2, so mL/min is a label variant and
+# no value changes. Globulin (10834-0) is deliberately absent: its g/L label contradicts values in the g/dL
+# range, so relabelling or converting by label would corrupt 12,773 rows. SR-013 flags it instead.
+UNIT_RELABELS = [("33914-3", "mL/min", "mL/min/{1.73_m2}")]
+
 # SR-013: (code, unit label, plausible min, plausible max) for that label.
 UNIT_MAGNITUDE_CHECKS = [("10834-0", "g/L", 10, 60)]
 

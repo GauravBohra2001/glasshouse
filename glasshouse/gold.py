@@ -156,7 +156,7 @@ _OBS_RULES = [*_EVENT_RULES, "SR-014", "SR-016"]
                             "Text results are not available.",
                 synonyms=[],
                 derived_from=["bronze_observations.VALUE", "bronze_observations.UNITS"],
-                rules=[*_OBS_RULES, "SR-005", "SR-006", "SR-013"])
+                rules=[*_OBS_RULES, "SR-005", "SR-006", "SR-013", "SR-017"])
 @semantic_field(name="observation_year", grain="observation", column="year({x}.obs_date_shifted)", value_type="integer",
                 operators=["eq", "gt", "gte", "lt", "lte", "between"],
                 description="Calendar year of the observation after the per-patient date shift of up to 365 days, "

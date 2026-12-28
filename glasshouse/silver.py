@@ -71,7 +71,8 @@ def _staging_sql(table: str) -> str:
                    {_dup(table)}, $run_date::DATE AS _run_date FROM bronze_conditions b {_PARENT}"""
     if table == "medications":
         return f"""WITH canon AS (
-                     SELECT CODE, first(DESCRIPTION ORDER BY n DESC, DESCRIPTION) AS description_canon
+                     SELECT CODE, trim(regexp_replace(regexp_replace(first(DESCRIPTION ORDER BY n DESC, DESCRIPTION),
+                                 '{config.BRAND_BRACKET}', '', 'g'), '{config.NDA_PREFIX}', '')) AS description_canon
                      FROM (SELECT CODE, DESCRIPTION, count(*) AS n FROM bronze_medications
                            WHERE DESCRIPTION IS NOT NULL GROUP BY ALL) GROUP BY CODE)
                    SELECT b.*, {_PARENT_COLS}, {_ts('START')} AS start_ts, {_ts('STOP')} AS stop_ts,
@@ -85,10 +86,12 @@ def _staging_sql(table: str) -> str:
                    FROM bronze_medications b {_PARENT} LEFT JOIN canon c ON c.CODE = b.CODE"""
     sentinels = ", ".join(f"'{s}'" for s in config.SENTINELS)
     convert = "lower(units_clean) = 'mmol/mol' AND _is_hba1c"
+    relabel = " ".join(f"WHEN CODE = '{code}' AND units_clean = '{written}' THEN '{own}'"
+                       for code, written, own in config.UNIT_RELABELS)
     return f"""SELECT *,
                  CASE WHEN {convert} THEN CAST(round({config.IFCC_SLOPE} * value_src_num + {config.IFCC_INTERCEPT}, 1)
                       AS DECIMAL(4,1)) ELSE value_src_num END AS value_num,
-                 CASE WHEN {convert} THEN '%' ELSE units_clean END AS units_out
+                 CASE WHEN {convert} THEN '%' {relabel} ELSE units_clean END AS units_out
                FROM (SELECT b.*, {_PARENT_COLS}, {_ts('DATE')} AS obs_ts, {_ts_date('DATE')} AS obs_date,
                             CASE WHEN b.UNITS IN ({sentinels}) THEN NULL ELSE b.UNITS END AS units_clean,
                             CASE WHEN b.TYPE = 'numeric' THEN TRY_CAST(b.VALUE AS DECIMAL(18,4)) END AS value_src_num,

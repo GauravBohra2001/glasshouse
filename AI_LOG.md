@@ -140,6 +140,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** The Slice 2.5 synonym removal had silently broken "in their 40s", and the verified-only eval could not see it; an offline probe run for the 04:05 status report found it, and Gaurav asked for the fix. Fixing it surfaced two worse silent failures nobody had reported: "without type 2 diabetes" answered with the patients who have it, and "diabetes and hypertension" answered an OR. Both now refuse. The first draft of the fail-closed rule let a question of only function words ("how many patients have had a test") fall through to the total population; corrected to refuse.
 **Level:** `SCAFFOLDED`
 
+### E14 · Normalization gaps against P3-3: eGFR units and generic drug names
+**Time:** Dec 28, ~04:22 to 04:35 ET
+**Tool:** Claude Code (Opus)
+**Used for:** SR-017, a new registry repair that relabels eGFR `mL/min` to the code's own unit `mL/min/{1.73_m2}` (14,640 rows, 0 values changed); SR-015 extended to strip bracketed brands and `NDA…` prefixes (71,790 rows: 63,828 brackets, 7,443 NDA, 519 casing as before); fixture rows and three tests; D14. Also re-measured the three research-question paraphrases live, 5 runs each on the real data: 15 of 15 reached CH-001 with no ad-hoc filter in any trace step.
+**Rejected / Corrected:** Globulin was kept out of SR-017 on Gaurav's instruction and recorded as a stated decision: its label contradicts its magnitudes, so any label-driven change corrupts it. The first edit script failed to parse (nested triple quotes) and applied nothing; caught from the error before any test ran, rerun from a file.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

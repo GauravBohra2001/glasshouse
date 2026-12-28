@@ -25,7 +25,8 @@ def test_quarantine_counts(mini_db) -> None:
 
 def test_flag_and_repair_counts(mini_db) -> None:
     got = dict(mini_db.execute("SELECT rule_id || ':' || action, count(*) FROM silver_flags GROUP BY 1").fetchall())
-    assert got == {"SR-006:repair": 1, "SR-015:repair": 1, "SR-016:repair": 1, "SR-008:flag": 1, "SR-009:flag": 1,
+    assert got == {"SR-006:repair": 1, "SR-015:repair": 3, "SR-016:repair": 1, "SR-017:repair": 1, "SR-008:flag": 1,
+                   "SR-009:flag": 1,
                    "SR-010:flag": 1, "SR-011:flag": 1, "SR-012:flag": 2, "SR-013:flag": 1}
 
 
@@ -66,3 +67,21 @@ def test_sentinel_becomes_null_not_zero(mini_db) -> None:
 def test_layers_reconcile(mini_db) -> None:
     bad = mini_db.execute("SELECT count(*) FROM run_log WHERE status <> 'ok' OR rows_in <> rows_out + rows_quarantined")
     assert bad.fetchone()[0] == 0
+
+
+def test_egfr_unit_label_is_normalised_and_the_value_is_untouched(mini_db) -> None:
+    rows = mini_db.execute("SELECT units, value_num FROM silver_observations WHERE code = '33914-3'").fetchall()
+    assert [(u, str(v)) for u, v in rows] == [("mL/min/{1.73_m2}", "71.0000")]
+
+
+def test_globulin_is_flagged_never_relabelled(mini_db) -> None:
+    units = mini_db.execute("SELECT DISTINCT units FROM silver_observations WHERE code = '10834-0'").fetchall()
+    assert units == [("g/L",)]  # SR-013 flags it; converting by label would corrupt it
+
+
+def test_drug_names_lose_brand_brackets_and_nda_prefixes(mini_db) -> None:
+    names = dict(mini_db.execute("SELECT code, any_value(description) FROM silver_medications "
+                                 "WHERE code IN ('865098', '2123111', '583214') GROUP BY 1").fetchall())
+    assert names == {"865098": "Insulin Lispro 100 UNT/ML Injectable Solution",
+                     "2123111": "200 ACTUAT Albuterol 0.09 MG/ACTUAT Metered Dose Inhaler",
+                     "583214": "PACLitaxel 100 MG Injection"}
