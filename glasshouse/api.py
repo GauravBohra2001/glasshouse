@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
 import duckdb
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
+from starlette.background import BackgroundTask
 
-from glasshouse import agent, catalog, config, lineage, pipeline, semantic, sessions, trace
+from glasshouse import agent, attack, catalog, config, lineage, pipeline, semantic, sessions, trace
 from glasshouse.db import connect
 from glasshouse.guard import Guard
 
@@ -122,3 +123,26 @@ def get_rule_rows(rule_id: str, action: Literal["quarantine", "repair", "flag"] 
 def get_catalog() -> dict[str, Any]:
     with _open() as (_, sem):
         return catalog.catalog(sem)
+
+
+@app.post("/attack")
+def run_attack() -> StreamingResponse:
+    """Try to break it: the fixed attack in two sessions of its own, one NDJSON line per step as each finishes.
+
+    It reads no cookie and sets none, so the caller's session is neither used nor changed. The database is opened
+    before the stream starts, so a missing run is still a 503 and a release without the needed groups is a 409.
+    """
+    stack = ExitStack()
+    con, sem = stack.enter_context(_open())
+    try:
+        p = attack.plan(con, sem)
+    except attack.NoAttack as e:
+        stack.close()
+        raise HTTPException(status_code=409, detail=str(e)) from e
+
+    def lines() -> Iterator[str]:
+        with stack:
+            for step in attack.paced(attack.run(con, sem, p), attack.PACE_S):
+                yield step.model_dump_json() + "\n"
+
+    return StreamingResponse(lines(), media_type="application/x-ndjson", background=BackgroundTask(stack.close))

@@ -230,3 +230,29 @@ Three things to land, in this order:
 1. **What AI was genuinely good at here**, named specifically, not as praise.
 2. **The single worst thing it got wrong**, with the consequence it would have had if it shipped.
 3. **The decision it was overruled on**, and the reasoning. This is the strongest sentence in the whole submission, because it is the one a vibe-coded entry cannot write.
+
+---
+
+### E20 · Try to break it: a live attack on the guard, built after the freeze
+**Time:** Dec 28, ~06:17 to 06:35 ET. Gaurav lifted the 06:00 freeze for this one feature. The tally above was written before this entry and does not count it.
+**Tool:** Claude Code (Opus)
+**Used for:** `glasshouse/attack.py`, the `POST /attack` route in `api.py`, `tests/test_attack.py`, and the "Try to break it" tab in `web/index.html`. `guard.py`, `disclosure.py`, the router and the session handling are unchanged; the 171 existing tests still pass.
+- **Every question was checked against the data before the code was written.** A probe ran the six steps on the real release through both paths, the no-key router and the live gpt-5.4 deployment. Both gave the same outcomes: 382 answered; the narrowed question refused, naming step 1; the 18-29 group suppressed; 241 men answered and the same total by age band refused; "smokers" refused by name; and 380 released when step 2 was asked again in a second fresh session. The live model words the step 5 refusal differently ("Not available: smokers"), so the check is that the refusal names the word, not that it matches a fixed text.
+- **The questions are picked from gold at run time.** The band is the smallest age band with 1 to 9 patients who have diabetes. The step 4 subgroup is the gender whose age bands hide exactly one band. The step 5 word is the first candidate with no entry anywhere in the lexicon. A release without one of these gets a 409 that says which, and nothing runs.
+- **Isolation.** Each run makes two guard sessions of its own and never reads a cookie or writes `session_answers`. Tests check both directions. A caller's earlier question does not change the attack's step 1, and the attack does not change what the caller is later refused. The route sets no cookie, and `/session` shows only the caller's own questions.
+- **No small number in a refusal.** A test asserts that no lone digit from 0 to 9 appears in any refusal or suppression text on this route, in the earlier question a refusal names, or in the step 6 paragraph. The paragraph was written without step numbers so the same check could cover it.
+- **Mutation checks.** Each of these breaks was made on purpose, and its test went red: a "2" leaked into the step 6 paragraph; step 6 marked as expected whatever happened; the attack sharing the caller's guard session (step 1 was then refused).
+- **Screenshot review, six rounds at 1280 and 820.**
+  - Round 1: headless Chrome's virtual clock ended mid-stream, after step 1.
+  - Round 2: virtual time stopped the stream after two lines and froze the arrival animation at zero opacity. Both were tooling faults. They were fixed by a real-time capture script over the DevTools protocol.
+  - Round 3, the first full render, found three things: the typed question and the outcome word were too close in weight; at 820, step 4's second trace link wrapped away from its question; and step 5's line began with a lowercase quoted word.
+  - Round 4: the screenshot hook opened step 4's answered total rather than the refusal, and "D16" fell at a line end at 1280.
+  - Round 5 was clean; the D16 line break was accepted as an ordinary sentence break.
+  - Round 6 was clean at both widths, mid-run and with no pipeline run behind the server.
+
+**Rejected / Corrected:**
+- The first choice for step 4 was women. Counting gold showed that women with diabetes hide two bands (18-29 has 1, 30-39 has 3), so the guard was protecting two groups together, not "a hidden band". The rule now picks the gender that hides exactly one band, which on this release is men.
+- Pacing was first designed in the browser. That would have shown "running" while the server had already finished, so it was moved to the server. Each step goes out no sooner than one second after the one before, and a slower step, such as a live model call, is not held further.
+- Two screenshot methods that could not see a streamed response were replaced.
+
+**Level:** `SCAFFOLDED`

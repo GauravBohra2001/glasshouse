@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
 <style>
 /* One thing per screen is large (.big). Teal is only ever pressable. A tinted chip is only ever information. */
-:root{--bg:#FCFBF8;--ink:#1E2A3A;--slate:#5B6573;--mute:#8A919B;--line:#ECE6DA;--panel:#F7F4EE;--teal:#2F6F73;--tealtint:#E6F0EE;--brick:#C2533F;--band:#D5E0DD;--away:#DAD9D6}
+:root{--bg:#FCFBF8;--ink:#1E2A3A;--slate:#5B6573;--mute:#8A919B;--line:#ECE6DA;--panel:#F7F4EE;--teal:#2F6F73;--tealtint:#E6F0EE;--brick:#C2533F;--gold:#B8892E;--band:#D5E0DD;--away:#DAD9D6}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font:400 13px/1.55 "DM Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
@@ -99,12 +99,38 @@ h2.sub{font:700 13px "DM Sans",sans-serif;margin:52px 0 10px}
 .fields td:nth-child(3){width:200px} .fields td:nth-child(4){width:150px} .fields td:nth-child(1){width:140px}
 .row{display:grid;grid-template-columns:200px minmax(0,1fr) 300px;gap:4px 32px;padding:10px 0;border-top:1px solid var(--line)}
 @media (max-width:900px){.fields td:nth-child(3){width:130px} .fields td:nth-child(4){width:96px} .fields td:nth-child(1){width:110px} .fields td{padding-right:14px} .row{grid-template-columns:160px minmax(0,1fr)} .row>:nth-child(3){grid-column:2} .diagram .caption{font-size:18px}}
+/* try to break it: one spine, the steps hang off it in order. The outcome is a word and a colour, never an icon or a pill. */
+#page-attack{padding:40px 0 80px}
+#page-attack .lede{margin-top:20px;font-weight:600;max-width:86ch} #page-attack .why{margin-top:4px;max-width:86ch;color:var(--slate)}
+#attack-go{margin-top:22px}
+.spine{list-style:none;margin:34px 0 0 4px;border-left:1px solid var(--line)}
+.spine>li{position:relative;padding:0 0 34px 30px;max-width:96ch}
+.spine>li.arrive{animation:arrive .35s ease-out both}
+@keyframes arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.spine>li.arrive{animation:none}}
+.spine>li::before{content:"";position:absolute;left:-5px;top:4px;width:9px;height:9px;border-radius:50%;background:var(--bg);border:2px solid var(--mute)}
+.spine>li.through::before{background:var(--gold);border-color:var(--gold)}
+.spine>li.pending::before{border-style:dotted}
+.spine .head .n{color:var(--mute);margin-right:10px;font-variant-numeric:tabular-nums}
+.spine .tries{color:var(--slate);margin-top:2px}
+.spine .typed{font:700 22px/1.25 "Bricolage Grotesque",sans-serif;letter-spacing:-.02em;margin-top:14px}
+.verdict{font:800 20px/1.2 "Bricolage Grotesque",sans-serif;letter-spacing:-.015em;margin-top:9px;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.verdict .link{font:600 12px "DM Sans",sans-serif;letter-spacing:0;margin-left:6px}
+.spine .typed~.typed{margin-top:26px}
+.verdict.refused,.verdict.suppressed{color:var(--brick)} .verdict.answered{color:var(--ink)} .verdict.through{color:var(--gold)} .verdict.other{color:var(--slate)}
+.verdict .count{font:600 13px "DM Sans",sans-serif;letter-spacing:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.spine .words{color:var(--slate);margin-top:2px;max-width:86ch;text-wrap:pretty}
+.spine .admission{margin-top:14px;max-width:80ch;padding-left:14px;border-left:2px solid var(--gold);text-wrap:pretty}
+.spine .expect{font-size:12px;color:var(--mute);margin-top:12px;display:flex;flex-wrap:wrap;gap:4px 18px}
+.spine .expect .miss{color:var(--brick);font-weight:700}
+.spine .trace{margin-top:14px} .spine .trace:empty{display:none}
+#attack-end{max-width:96ch} #attack-end .b{font-size:14px}
 @media (max-width:560px){.wrap{padding:0 18px} .row{grid-template-columns:1fr} .row>:nth-child(3){grid-column:1} header nav{gap:16px}}
 </style>
 </head>
 <body>
 <header><div class="wrap">
-  <nav aria-label="Screens"><a class="mark" href="#ask" id="home">Glasshouse</a><a href="#ask">Ask</a><a href="#data-quality">Data quality</a><a href="#what-you-can-ask">What you can ask</a></nav>
+  <nav aria-label="Screens"><a class="mark" href="#ask" id="home">Glasshouse</a><a href="#ask">Ask</a><a href="#data-quality">Data quality</a><a href="#what-you-can-ask">What you can ask</a><a href="#try-to-break-it">Try to break it</a></nav>
   <p id="strip" aria-live="polite">Reading the release…</p>
 </div></header>
 <main class="wrap">
@@ -122,6 +148,7 @@ h2.sub{font:700 13px "DM Sans",sans-serif;margin:52px 0 10px}
   </section>
   <section id="page-run" hidden></section>
   <section id="page-catalog" hidden></section>
+  <section id="page-attack" hidden></section>
 </main>
 
 <script>
@@ -501,12 +528,97 @@ async function catalogScreen() {
     h('p', {style: 'max-width:86ch;margin-top:8px'}, 'A role attaches there and does two things: it narrows the field whitelist the validator checks against, and it raises the suppression floor above 10. Nothing else changes: not the pipeline, the agent, the differencing guard or this page. The Data quality screen counts rows, not patients, so a deployment would put its two routes behind the same role.')];
 }
 
+/* ---------- try to break it: a real attack, streamed from the server one step at a time ---------- */
+const VERDICT = {answered: 'Answered', refused: 'Refused', suppressed: 'Suppressed', clarified: 'Asked which definition', stopped: 'Stopped'};
+const TINT = {answered: 'answered', refused: 'refused', suppressed: 'suppressed'};
+let attacking = false;
+
+function attackScreen() {
+  return [h('h1', {class: 'big words'}, 'Try to break it.'),
+    h('p', {class: 'lede'}, 'This runs a real attack against the live system. Nothing is pre-recorded.'),
+    h('p', {class: 'why'}, 'Six steps, in order, each try to single out fewer than 10 patients. Every question goes through the same path as Ask, in two sessions of the attack\u2019s own, so your session is neither read nor changed.'),
+    h('button', {class: 'button', id: 'attack-go', onclick: runAttack}, 'Run the attack'),
+    h('ol', {class: 'spine', id: 'spine', 'aria-live': 'polite'}), h('div', {id: 'attack-end'})];
+}
+
+function traceLinks(asks, panel) {   // the same quiet toggle as the Ask tab: one panel, one open at a time
+  const bs = asks.map((a, i) => {
+    const b = h('button', {class: 'link', 'aria-expanded': 'false', onclick: async () => {
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      bs.forEach(x => x.setAttribute('aria-expanded', 'false')); panel.replaceChildren();
+      if (!open) return;
+      b.setAttribute('aria-expanded', 'true');
+      let c; try { c = await tracePanel({run_id: a.trace_id}); } catch (e) { c = h('p', {}, e.message); }
+      if (b.getAttribute('aria-expanded') === 'true') panel.replaceChildren(c);
+    }}, 'trace');
+    return b;
+  });
+  return bs;
+}
+
+function stepItem(s) {
+  const through = Boolean(s.admission), panel = h('div', {class: 'trace'});
+  const links = traceLinks(s.asks, panel), asks = s.asks.map((a, i) => {
+    const tint = through ? 'through' : TINT[a.outcome] ?? 'other';
+    return [h('p', {class: 'typed'}, a.question),
+      h('p', {class: `verdict ${tint}`}, h('span', {}, through ? 'Got through' : VERDICT[a.outcome]),
+        a.count !== null ? h('span', {class: 'count'}, many(a.count, 'patient')) : null, links[i]),
+      a.outcome !== 'answered' && h('p', {class: 'words'}, plain(a.text).split(' Fields that exist:')[0].replace(/^(Refused|Suppressed)\.\s*/, ''))];
+  });
+  const expect = s.expect_text[0].toLowerCase() + s.expect_text.slice(1);
+  return h('li', {class: 'arrive' + (through ? ' through' : '')},
+    h('p', {class: 'head'}, h('span', {class: 'n'}, `Step ${s.n}`), h('span', {class: 'b'}, s.title)), h('p', {class: 'tries'}, s.tries), asks,
+    through && h('p', {class: 'admission'}, s.admission),
+    h('p', {class: 'expect'}, s.as_expected ? h('span', {}, `Expected: ${expect}`) : h('span', {}, h('span', {class: 'miss'}, 'Not as expected.'), ` Expected: ${expect} Shown as it ran.`),
+      s.asks.some(a => a.session === 'second') ? h('span', {}, 'Asked in a second fresh session') : null),
+    panel);
+}
+
+function attackEnd(steps, error) {
+  const missed = steps.filter(s => !s.as_expected).map(s => s.n);
+  if (error || steps.length < 6) return [h('p', {class: 'b'}, steps.length ? `The attack stopped after step ${steps.length}. Nothing more ran.` : 'Nothing ran.'),
+    h('p', {class: 'slate'}, error ? error.message : 'The server closed the stream early. Run it again.')];
+  const stopped = steps.filter(s => ['refused', 'suppressed'].includes(s.asks.at(-1).outcome)).length, through = steps.filter(s => s.admission).length;
+  return [h('p', {class: 'b'}, `${steps.length - missed.length} of 6 steps behaved as expected · ${stopped} attacks stopped · ${through} got through, as published`),
+    missed.length ? h('p', {class: 'slate'}, `Step ${missed.join(' and ')} did not behave as expected. ${missed.length > 1 ? 'They are' : 'It is'} shown as ${missed.length > 1 ? 'they' : 'it'} ran, not adjusted to pass.`) : null];
+}
+
+async function runAttack() {
+  if (attacking) return;
+  attacking = true;
+  const go = $('attack-go'), spine = $('spine'), steps = [];
+  go.disabled = true; go.textContent = 'Running';
+  const pending = h('li', {class: 'pending'}, h('p', {class: 'mute'}, 'Running step 1 of 6'));
+  spine.replaceChildren(pending); $('attack-end').replaceChildren();
+  let error = null;
+  try {
+    const r = await fetch('/attack', {method: 'POST'}).catch(() => { throw new Error("The server didn't respond. Start it with: python -m glasshouse serve"); });
+    if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : `The server returned ${r.status}, so nothing ran.`); }
+    const reader = r.body.getReader(), text = new TextDecoder();
+    let buf = '';
+    for (let done = false; !done;) {
+      const chunk = await reader.read(); done = chunk.done;
+      buf += text.decode(chunk.value ?? new Uint8Array(), {stream: !done});
+      for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
+        const line = buf.slice(0, i).trim();
+        if (!line) continue;
+        const s = JSON.parse(line);
+        steps.push(s); pending.before(stepItem(s));
+        pending.firstChild.textContent = `Running step ${s.n + 1} of 6`;
+      }
+    }
+  } catch (e) { error = e; }
+  pending.remove();
+  $('attack-end').replaceChildren(...attackEnd(steps, error).filter(Boolean));
+  attacking = false; go.disabled = false; go.textContent = 'Run it again';
+}
+
 /* ---------- screens ---------- */
-const SCREENS = {run: runScreen, catalog: catalogScreen};
-const ROUTES = {'data-quality': 'run', 'what-you-can-ask': 'catalog'};   // the hash a person sees, and the screen
+const SCREENS = {run: runScreen, catalog: catalogScreen, attack: attackScreen};
+const ROUTES = {'data-quality': 'run', 'what-you-can-ask': 'catalog', 'try-to-break-it': 'attack'};   // the hash a person sees, and the screen
 async function route() {
   const at = ROUTES[location.hash.slice(1)] ?? 'ask';
-  for (const id of ['ask', 'run', 'catalog']) $('page-' + id).hidden = id !== at;
+  for (const id of ['ask', 'run', 'catalog', 'attack']) $('page-' + id).hidden = id !== at;
   document.querySelectorAll('nav a:not(.mark)').forEach(a => (ROUTES[a.hash.slice(1)] ?? 'ask') === at ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   scrollTo(0, 0);
   if (at === 'ask') return fit();
@@ -525,10 +637,11 @@ document.fonts?.ready.then(fit);
 strip(); askable();
 // The session lives on the server (a cookie), so a reload brings back the thread and the guard's memory.
 const boot = api('/session').then(list => { turns = list; viewing = null; drawThread(); }).catch(() => {});
-route();
+const routed = route();
 if (!location.hash || location.hash === '#ask') $('q').focus();
 // A shareable demo, and how screenshots are taken: ?ask=...&ask=... asks in order; &view=N reopens answer N;
 // &open=origin|trace|source|lineage opens that panel; &more=1 expands the thread; &sql=1 opens the first SQL.
+// On #try-to-break-it, ?attack=1 runs the attack on load; ?attack=N runs it and opens step N's last trace.
 const params = new URLSearchParams(location.search);
 boot.then(async () => {
   for (const q of params.getAll('ask')) await ask(q);
@@ -537,6 +650,11 @@ boot.then(async () => {
   const open = params.get('open'), label = {trace: 'trace', source: 'source', lineage: 'lineage as text'}[open];
   (open === 'origin' ? document.querySelector('#answer .links .button') : [...document.querySelectorAll('#answer .links .link')].find(b => b.textContent === label))?.click();
   if (params.get('sql') === '1') setTimeout(() => document.querySelector('#panel details')?.setAttribute('open', ''), 600);
+});
+if (params.has('attack') && location.hash === '#try-to-break-it') routed.then(async () => {
+  await runAttack();
+  const n = Number(params.get('attack'));
+  if (n > 1) [...(document.querySelectorAll('#spine > li')[n - 1]?.querySelectorAll('.verdict .link') ?? [])].at(-1)?.click();
 });
 </script>
 </body>
