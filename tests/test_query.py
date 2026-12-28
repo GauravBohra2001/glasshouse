@@ -96,3 +96,11 @@ def test_cohort_membership_filter(env) -> None:
     assert query.run(con, sem, QuerySpec(cohort="CH-001"), guard, "ch-001").value == 20  # no variant here means baseline
     other = Guard(con, "fresh")
     assert query.run(con, sem, QuerySpec(cohort="CH-001", cohort_variant="same_calendar_day_counts"), other, "sd").value == 35
+
+
+def test_two_codes_on_one_grain_are_refused_not_zero(env) -> None:
+    """Filters on one table share a row, so two condition codes could never both match: refuse, never answer 0."""
+    con, sem, guard = env
+    spec = QuerySpec(filters=[T2DM, Filter(field="condition_code", operator="eq", value="59621000")])
+    with pytest.raises(query.InvalidQuery, match="appears more than once"):
+        query.run(con, sem, spec, guard, "diabetes and hypertension")

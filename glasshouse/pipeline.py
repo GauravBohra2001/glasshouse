@@ -58,7 +58,8 @@ def run(data_dir: Path, db_path: Path, key: bytes | None = None, cohort_dir: Pat
             {"id": s.id, "name": s.name, "version": s.version, "description": s.description.strip(),
              "variants": [{"name": v.name, "description": v.description, "baseline": v.override is None,
                            "varies": v.varies_text(), "router_terms": v.router_terms} for v in s.sensitivity],
-             "router_terms": s.router_terms, "router_aliases": s.router_aliases} for s in specs],
+             "router_terms": s.router_terms, "router_aliases": s.router_aliases,
+             "router_vocabulary": s.router_vocabulary} for s in specs],
             agent_spec.load_verified().model_dump(mode="json", exclude_defaults=False))
         layer_rows = con.execute(
             "SELECT stage, table_name, rows_in, rows_out, rows_quarantined FROM run_log "

@@ -79,6 +79,7 @@ class CohortSpec(BaseModel):
     sensitivity: list[Variant] = []
     router_terms: list[list[str]] = []  # fallback router: every group must have one term in the question
     router_aliases: list[str] = []  # fallback router: any one of these names the cohort
+    router_vocabulary: list[str] = []  # fallback router: words a question about the cohort may use freely
 
 
 class StepCount(BaseModel):

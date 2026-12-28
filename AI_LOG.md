@@ -133,6 +133,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** Claude had proposed hiding the next-smallest group. Gaurav rejected that: it narrows the hidden value rather than protecting it, and agencies warn it is hard to guarantee. The guard refuses the whole answer instead. Gaurav's rule covered a total followed by a grouped question; tracing the other routes showed that the reverse order and two grouped answers leaked the same band on the real data, so the check is symmetric. Gaurav also rejected "does not materially change this answer": the tool reports the bound and does not decide what matters to the researcher. Removing the original overlap check left every test green, because the new sum rule covered the tested cases; a test for two overlapping sets of the same size now fails without it. Still open: a loose rewording of the research question ("adult patients who start metformin with an HbA1c above 5.7") was built from separate filters instead of the cohort in 3 of 15 live runs, giving 70 twice and a guard refusal once. The verified wording gave 66 in 12 of 12.
 **Level:** `SCAFFOLDED`
 
+### E13 · The router fails closed; the eval covers loose wording
+**Time:** Dec 28, ~04:12 to 04:30 ET
+**Tool:** Claude Code (Opus)
+**Used for:** Rewrote `router.py` to account for every word and refuse with the word named; added age-band phrase forms, "diabetic", cohort `router_vocabulary` and tighter CH-001 `router_terms`; `query.validate` refuses two codes on one grain; orchestration v4 rows 3 to 6 (fail closed, no negated or combined codes, a matching cohort is used as is); a 13-case loose-wording section in the routing eval, run on both paths. Before: no-key 2 of 11, live 11 of 11. After: no-key 13 of 13, live 13 of 13, plus 16 of 16 verified and 3 of 3 out of scope live.
+**Rejected / Corrected:** The Slice 2.5 synonym removal had silently broken "in their 40s", and the verified-only eval could not see it; an offline probe run for the 04:05 status report found it, and Gaurav asked for the fix. Fixing it surfaced two worse silent failures nobody had reported: "without type 2 diabetes" answered with the patients who have it, and "diabetes and hypertension" answered an OR. Both now refuse. The first draft of the fail-closed rule let a question of only function words ("how many patients have had a test") fall through to the total population; corrected to refuse.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

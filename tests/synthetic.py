@@ -1,7 +1,7 @@
 """A synthetic gold layer of 100 patients, big enough for counts above MIN_CELL. No real data.
 
 patients 1..100; even keys are F. type 2 diabetes: keys 1..40. metformin: 1..30. HbA1c: 1..50, value 5.0 + key/10.
-age_band 18-29: keys 1..3 and 61..70 (so 3 diabetics); the rest 50-59.
+age_band 18-29: keys 1..3 and 61..70 (so 3 diabetics); 40-49: keys 91..100 (no diabetics); the rest 50-59.
 deceased: keys 1..5 and 81..90 (so 5 diabetics). hispanic: keys 41..55 (no diabetics).
 CH-001 baseline: 1..20; hba1c_gte_5_7: 1..22 (within 10 of baseline); same_calendar_day_counts: 1..35 (15 away).
 CH-900 "wide cohort": baseline 1..20, looser 1..45, loosest 1..70. Every pair differs by 25 or more.
@@ -15,7 +15,7 @@ from typing import Any
 
 import duckdb
 
-from glasshouse import agent_spec, semantic
+from glasshouse import agent_spec, cohort, config, semantic
 from glasshouse.db import connect
 
 
@@ -27,9 +27,10 @@ def _variant(name: str, varies: str | None = None, terms: list[str] | None = Non
 VARIANTS = [_variant("baseline", None, ["baseline"]),
             _variant("hba1c_gte_5_7", "the 5.7 % boundary", ["exactly 5.7", "at least 5.7"]),
             _variant("same_calendar_day_counts", "the same-day rule", ["same day"])]
-COHORTS = [{"id": "CH-001", "name": "test", "version": 1, "description": "test cohort", "variants": VARIANTS,
-            "router_terms": [["metformin"], ["hba1c", "a1c"], ["after", "later"]],
-            "router_aliases": ["ch-001", "research cohort", "research question"]},
+_CH001 = cohort.load(config.COHORT_DIR / "CH-001-metformin-hba1c.yaml")  # routing data as shipped
+COHORTS = [{"id": "CH-001", "name": "test", "version": 1, "description": _CH001.description, "variants": VARIANTS,
+            "router_terms": _CH001.router_terms, "router_aliases": _CH001.router_aliases,
+            "router_vocabulary": _CH001.router_vocabulary},
            {"id": "CH-900", "name": "wide", "version": 1, "description": "variants far apart", "router_terms": [],
             "variants": [_variant("baseline"), _variant("looser", "the threshold"), _variant("loosest", "the window")],
             "router_aliases": ["wide cohort"]},
@@ -45,7 +46,8 @@ def build(tmp: Path) -> tuple[duckdb.DuckDBPyConnection, dict[str, Any]]:
     con = connect(tmp / "synthetic.duckdb")
     con.execute("""CREATE TABLE gold_dim_patient AS
         SELECT k AS patient_key, 'P-' || k AS pseudo_id, DATE '1970-01-01' AS birth_date_shifted,
-               CASE WHEN k <= 3 OR k BETWEEN 61 AND 70 THEN '18-29' ELSE '50-59' END AS age_band,
+               CASE WHEN k <= 3 OR k BETWEEN 61 AND 70 THEN '18-29' WHEN k BETWEEN 91 AND 100 THEN '40-49'
+                    ELSE '50-59' END AS age_band,
                k <= 5 OR k BETWEEN 81 AND 90 AS deceased,
                CASE WHEN k % 2 = 0 THEN 'F' ELSE 'M' END AS gender, 'white' AS race,
                CASE WHEN k BETWEEN 41 AND 55 THEN 'hispanic' ELSE 'nonhispanic' END AS ethnicity,

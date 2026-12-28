@@ -117,6 +117,11 @@ def validate(spec: QuerySpec, semantic: dict[str, Any]) -> QuerySpec:
             if value not in known:
                 raise InvalidQuery(f"Unknown cohort or variant {value!r}. Known: {', '.join(known)}.")
         out.append(Filter(field=flt.field, operator=flt.operator, value=value))
+    code_fields = [f.field for f in out if f.field in ("condition_code", "medication_code", "observation_code")]
+    repeated = sorted({c for c in code_fields if code_fields.count(c) > 1})
+    if repeated:  # filters on one grain share a row, so two codes on it can never both match
+        raise InvalidQuery(f"{', '.join(repeated)} appears more than once. Filters on one table apply to the same row, "
+                           "so two different codes can never both match. Ask about one at a time.")
     for g in spec.group_by:
         if not FIELDS[g].groupable:
             raise InvalidQuery(f"{g} cannot be grouped by.")

@@ -68,7 +68,15 @@ sensitivity:
 
 # Fallback router: the question maps to this cohort when every group has at least one term in it.
 router_aliases: [ch-001, research cohort, research question]
+# The question names this cohort when every group has at least one term in it. A match uses the cohort,
+# never filters built from its parts.
 router_terms:
   - [metformin]
-  - [hba1c, a1c, hemoglobin a1c]
-  - [after, later, following, since]
+  - [hba1c, a1c, hemoglobin a1c, glycated hemoglobin, haemoglobin a1c]
+  - [after, later, following, since, subsequent]
+  - ["5.7"]
+  - [diabetes, diabetic, diabetics, t2dm, t2d]
+# Words a question about this cohort may use without them becoming filters (the router fails closed).
+router_vocabulary: [adult, adults, aged, older, began, begin, start, started, starting, first, prescription,
+                    exposure, when, day, date, taken, percent, definition, qualify, counts, also, exactly, same,
+                    calendar, strictly, type, "2", "18"]

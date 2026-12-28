@@ -394,7 +394,7 @@ System prompt carries: the field list from `semantic.yaml`; reply with one JSON 
 
 ### Fallback
 
-With no `AZURE_OPENAI_API_KEY`, a regex intent router (`router.py`) builds the same `QuerySpec` from the same `semantic.yaml` and returns the same shape. It matches only value labels and synonyms listed in the whitelist, longest phrase first, handles "not" and "by <field>", maps the research question to CH-001 through the cohort's `router_terms`, and refuses averages, geography, identifiers and special-category words by name. **The product runs completely with no key**, which the judges need. Known limit: once one filter matches, words it cannot map are ignored.
+With no `AZURE_OPENAI_API_KEY`, a regex intent router (`router.py`) builds the same `QuerySpec` from the same `semantic.yaml` and returns the same shape. It matches only value labels and synonyms listed in the whitelist, longest phrase first, handles "not" and "by <field>", maps the research question to CH-001 through the cohort's `router_terms`, and refuses averages, geography, identifiers and special-category words by name. **The product runs completely with no key**, which the judges need. It **fails closed**: any word it cannot map to a whitelisted field, a declared cohort's vocabulary or a function word makes it refuse and name that word, and it refuses negated or combined diagnoses, drugs and labs, which a QuerySpec cannot express (docs/decisions.md D13).
 
 Every answer carries `source: "ai" | "fallback"` and a one-line note, one per failure mode:
 

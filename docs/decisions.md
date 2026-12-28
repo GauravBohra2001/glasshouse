@@ -40,7 +40,7 @@ Each entry: context, decision, trade-off, alternatives. Newest last.
 
 **Decision.** At most 3 `run_query` calls, 45 seconds of wall clock and 24,000 tokens per question. After each tool result the model chooses: query again, answer, clarify or refuse. Any budget ends the run with `budget_exhausted`. Every query the agent makes, mid-loop or terminal, and every clarify count passes the same suppression gate and differencing guard as a human query, in the same session. When the guard refuses the agent, it is logged and traced.
 
-**Why.** An agent with an unbounded query budget is itself the differencing attacker: it can ask "type 2 diabetes", then "type 2 diabetes, not aged 18-29", and subtract, without any human intending it. Orchestration rows 7 and 8 forbid re-querying around a suppressed or refused result, and the guard makes that rule hold even if the model ignores it.
+**Why.** An agent with an unbounded query budget is itself the differencing attacker: it can ask "type 2 diabetes", then "type 2 diabetes, not aged 18-29", and subtract, without any human intending it. Orchestration rows 9 and 10 forbid re-querying around a suppressed or refused result, and the guard makes that rule hold even if the model ignores it.
 
 ---
 
@@ -130,3 +130,16 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 ## D12 · `web/index.html` is exempt from the 300-line rule
 
 **Decision.** `web/index.html` is 440 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
+
+---
+
+## D13 · The rule-based router fails closed
+
+**Context.** The no-key router matched what it could and ignored the rest, so a word it could not map silently narrowed or changed the question. An offline probe on 28 Dec found 4 of 12 loosely worded questions answered wrongly with no warning ("how many smokers have type 2 diabetes" returned the plain diabetes count), and one false refusal ("how many diabetic patients"). Two more were found while fixing it: "how many patients without type 2 diabetes" returned the count of patients *with* it, and "type 2 diabetes and hypertension" returned an OR. The routing eval missed all of them because it used verified wording only.
+
+**Decision.** Every word must be accounted for: a whitelisted field or value, a declared cohort's vocabulary (`router_vocabulary` in the cohort YAML), or a function word. Anything left over is a refusal that names it. Negated or combined diagnoses, drugs and labs are refused, because filters on one grain share a row; `query.validate` refuses two codes on one grain for the AI path too. Age bands accept their plain forms ("aged 40 to 49", "in their 40s"); an age that is not a band boundary ("over 65") is refused, never rounded to a nearby band. A question matching a declared cohort uses the cohort and never rebuilds it from filters (orchestration row 5).
+
+**Eval.** The routing eval gained a loose-wording section: 13 paraphrases covering the five original failures, the two found later, four that must refuse and three research-question paraphrases that must reach CH-001. Before: 2 of 11 on the no-key path (the two found later were not yet in it), 11 of 11 live. After: 13 of 13 on both paths. Removing the leftover check turns 6 of the 13 red.
+
+**Trade-off.** The no-key path now refuses some questions a person would find clear ("how many patients started insulin" refuses on "insulin" unless the drug's label matches). A refusal that names the word is recoverable; a silently wrong count is not. The AI path does not have this rigidity.
+
