@@ -9,7 +9,7 @@ from typing import Annotated
 
 import typer
 
-from glasshouse import agent, config, pipeline, semantic
+from glasshouse import agent, config, inject, inject_report, pipeline, semantic
 from glasshouse.db import connect
 from glasshouse.guard import Guard
 from glasshouse.rules import BY_ID
@@ -85,3 +85,19 @@ def ask(
                 typer.echo(f"    spec: {a.spec.model_dump_json(exclude_defaults=True)}")
     finally:
         con.close()
+
+
+@app.command("inject-bad-inputs")
+def inject_bad_inputs(
+    data: Annotated[Path, typer.Option("--data", help="The data folder to copy. It is only ever read.")],
+    out: Annotated[Path, typer.Option("--out", help="New folder for the copy with injected rows. Must be empty.")],
+    db: Annotated[Path, typer.Option("--db", help="DuckDB file for the injected run.")] = config.DEFAULT_DB.parent
+    / "injected" / "glasshouse.duckdb",
+) -> None:
+    """P3-7: inject five bad inputs into a copy of the data, run the pipeline on it, and report each outcome."""
+    result = inject.run(data, out, db)
+    chain = inject_report.query_chain(db, result["codes"]["condition"])
+    report = inject_report.render(result, chain)
+    db.parent.joinpath("injection_report.md").write_text(report + "\n")
+    typer.echo(f"copy with injected rows: {out}\ndb: {db}\nreport: {db.parent / 'injection_report.md'}\n")
+    typer.echo(report)

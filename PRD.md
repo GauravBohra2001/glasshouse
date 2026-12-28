@@ -436,17 +436,23 @@ Cap the bronze line list at 50 with a count of the rest.
 
 ## 13. The five bad inputs (`tools/inject_bad_inputs.py`)
 
-Writes a copy of the data folder with injected rows. Never modifies the original.
+`python -m glasshouse inject-bad-inputs --data <in> --out <out>`, or `python tools/inject_bad_inputs.py` with the same options, writes a copy of the data folder with injected rows. It never modifies the original: it copies to `<out>.partial`, appends, and renames into place. It refuses an `--out` that overlaps the input, already holds files, or sits inside the repo outside the git-ignored `data/` and `out/`. It runs the pipeline on the original (into a temporary DB) and on the copy (`out/injected/`), checks each injected source line in quarantine, flags and silver, and writes `out/injected/injection_report.md`. The HbA1c target is chosen from the data, never hardcoded: an adult on metformin with type 2 diabetes whose post-entry HbA1c values are all below the threshold, so a repaired 5.7 can only move the inclusive variant. SR-002 and SR-007 fire zero times on the real release; these rows are the only evidence they work on real data.
 
-| # | Injected | Lands on | Production scenario it imitates |
-|---|---|---|---|
-| 1 | HbA1c of 39 with units `mmol/mol` | SR-006, repaired to 5.7 % (rounded to 1 dp, so it does not pass `> 5.7`; unrounded it would be 5.7185 and would) | Analyser swapped, units changed mid-feed |
-| 2 | Observation dated 2199-01-01 | SR-007 | Typo in a date field |
-| 3 | Medication row with an unknown PATIENT uuid | SR-002 | Late-arriving or deleted parent record |
-| 4 | Exact duplicate observation row | SR-003 | At-least-once delivery |
-| 5 | A query chain designed to isolate one patient | Differencing guard | A curious analyst |
+Results on `coherent-clinical-data-csv`, 28 Dec (illustrative: every number is computed by the run):
 
-Report which got through. **Publish the ones that did.** An honest failure scores better than a hidden one.
+| # | Injected | Production scenario it imitates | Rule | Action | Rows (before, after) | Got through? |
+|---|---|---|---|---|---|---|
+| 1 | HbA1c of 39 `mmol/mol`, 30 days after the target's first metformin | Analyser swapped, units changed mid-feed | SR-006 | repaired to 5.7 %, kept | 0, 1 | no |
+| 2 | Observation dated 2199-01-01 | Typo in a date field | SR-007 | quarantined | 0, 1 | no |
+| 3 | Metformin row for an unknown PATIENT uuid | Late-arriving or deleted parent record | SR-002 | quarantined | 0, 1 | no |
+| 4 | Exact duplicate HbA1c row | At-least-once delivery | SR-003 | quarantined | 1,249, 1,250 | no |
+| 5a | Query chain: "type 2 diabetes", then "... not aged 18-29", same session | A curious analyst | differencing guard | refused | | no |
+| 5b | The small group directly: "... aged 18-29" | A curious analyst | MIN_CELL | suppressed | | no |
+| 5c | The second question again, in a fresh session | The same analyst, reloading the page | differencing guard | **released** | | **yes** |
+
+**The rounding decides whether row 1 qualifies.** 39 mmol/mol is 5.7185 %. Rounded to one decimal it is 5.7 %, which does not pass `> 5.7`, so the baseline stays 66. Unrounded it would pass, and the `hba1c_gte_5_7` variant moving 68 to 69 shows the patient meets every other criterion, so the baseline would be 67. Cohort on the injected folder: baseline 66, `hba1c_gte_5_7` 69, `same_calendar_day_counts` 70.
+
+**Published as found: 5c got through.** The guard's memory is per session (D15). A fresh session answers the narrower question, and that answer minus the first isolates a group under 10.
 
 ---
 

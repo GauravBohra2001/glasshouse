@@ -153,3 +153,13 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 **Still open.** ALT, AST and alkaline phosphatase (1742-6, 1920-8, 6768-6) carry `U/L` and `[iU]/L`, which are the same unit written two ways. They are not yet collapsed.
 
+---
+
+## D15 · The guard's memory is per session, and that is a published hole
+
+**Context.** PRD section 10 scopes the differencing guard to a session. `ask` without `--session` and `POST /ask` without `session_id` each start a new one. Bad input 5 tested this at query time on the real data. "Type 2 diabetes" and then "type 2 diabetes, not aged 18-29" in one session is refused, and the small group asked directly is suppressed. The second question asked again in a fresh session is **released**, and subtracting it from the first answer isolates a group under 10.
+
+**Decision.** Publish it as a bad input that got through, in the injector's report and in PRD section 13, rather than hide it. It is the honest state of the build.
+
+**What would close it.** Keep the guard's log per analyst, not per session, which needs an identity this product does not have. Alternatively, keep one log across all sessions on the server: that is safe, but it refuses a second analyst because of a first analyst's question. Both trade usability for protection. Neither is built.
+

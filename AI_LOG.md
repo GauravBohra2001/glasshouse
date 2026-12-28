@@ -147,6 +147,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** Globulin was kept out of SR-017 on Gaurav's instruction and recorded as a stated decision: its label contradicts its magnitudes, so any label-driven change corrupts it. The first edit script failed to parse (nested triple quotes) and applied nothing; caught from the error before any test ran, rerun from a file.
 **Level:** `SCAFFOLDED`
 
+### E15 · Bad-input injector (P3-7)
+**Time:** Dec 28, ~04:36 to 04:42 ET
+**Tool:** Claude Code (Opus)
+**Used for:** `glasshouse/inject.py`, `glasshouse/inject_report.py`, `tools/inject_bad_inputs.py` and the `inject-bad-inputs` command: copies a folder, appends four rows, runs the pipeline on the original and the copy, checks each injected source line, then runs a query chain at query time. 8 tests on the fixture and synthetic gold. On the real release: SR-006, SR-007, SR-002 and SR-003 each catch their row (SR-002 and SR-007 for the first time on real data); the original folder's checksums are unchanged; the baseline stays 66, the inclusive variant moves 68 to 69.
+**Rejected / Corrected:** The first report stated "the baseline would be 67" as fact; it was an inference, so it is now stated only when the inclusive variant moving by exactly one confirms the patient meets every other criterion. A first test of the chain report asserted nothing (an `if False` placeholder); replaced with a real check that the report publishes 5c and prints no protected count. The chain found a real hole and the report publishes it: a fresh session answers the question the guard refused (D15).
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)
