@@ -244,4 +244,4 @@ The live evaluation against Azure OpenAI is skipped unless you set `GLASSHOUSE_L
 
 ## Demo video
 
-Link to be added.
+https://youtu.be/q9BMWkqnw_0
