@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 from pathlib import Path
 from typing import Annotated
@@ -56,6 +57,7 @@ def serve(port: Annotated[int, typer.Option("--port", help="Port on this machine
     """Serve the API and the page on http://127.0.0.1:PORT."""
     import uvicorn
 
+    typer.echo(f"Serving the page and the API on http://127.0.0.1:{port}  (Ctrl+C to stop)")
     uvicorn.run("glasshouse.api:app", host="127.0.0.1", port=port, log_level="warning")
 
 
@@ -76,8 +78,8 @@ def ask(
             a = agent.answer(con, sem, q, guard)
             typer.echo(f"\nQ{i}  {q}")
             typer.echo(f"    {a.action}  run {a.run_id}")
-            for line in a.text.splitlines():
-                typer.echo(f"    {line}")
+            for line in a.text.splitlines():  # the guard's internal run reference is not for people
+                typer.echo("    " + re.sub(r"\s*\[(r-\w+ step \d+|lineage step [^\]]+)\]", "", line))
             typer.echo(f"    source: {a.source} · {a.note}")
             if a.sanitized:
                 typer.echo("    note: an instruction inside the question was ignored")

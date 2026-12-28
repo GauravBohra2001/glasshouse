@@ -168,6 +168,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** Before D16 claimed the validator is the single chokepoint, every caller of `compile_sql` and `fact_rows_sql` was checked; all patient counts pass through `validate` first. Two routes do not: the Data quality views, which count rows, not patients. The claim is scoped to patient counts and says so, rather than "nothing else in the system". Round one caught the thread's "Open" control rendered in ink rather than teal, so it read as text instead of pressable, and a headline wrapping mid-number.
 **Level:** `SCAFFOLDED`
 
+### E18 · README and a clean-clone test
+**Time:** Dec 28, ~05:25 to 05:40 ET
+**Tool:** Claude Code (Opus); Mermaid 11 in headless Chrome to check the diagrams
+**Used for:** README for a judge with nothing configured: the answer up front, two Mermaid diagrams (pipeline, one question end to end) with labelled edges and node classes, setup, the no-key path, the D13 caveat, the page, the injector, another folder, licences read from package metadata. Then a clone of the committed head into a fresh directory, followed using only the README, with no key: setup, run (66), ask (382, then the guard refusal), serve, the injector, the fixture folder, and 171 tests all passed.
+**Rejected / Corrected:** The clone test found five gaps, all fixed. Commands fail outside the repo root because the package is not installed, and the README did not say so. There was no command to create `data/` and unzip into it. There was no hint for a missing Python 3.14. `serve` printed nothing, so it looked hung. The CLI echoed the guard's internal run reference in refusals. Still open: the data zip's URL is not in the repo, so the README points to the Problem 3 brief.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)
