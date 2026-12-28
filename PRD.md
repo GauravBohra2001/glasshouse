@@ -491,7 +491,7 @@ python -m glasshouse inject-bad-inputs --data ./x --out ./x-bad
 
 ## 16. UI
 
-One static file, `web/index.html`: no framework, no build step. Three tabs: Ask, Data quality (`#data-quality`) and What you can ask (`#what-you-can-ask`). One large number per screen at most, no cards. Tokens in `context/UI-REFERENCE.md`.
+One static file, `web/index.html`: no framework, no build step. Four tabs: Ask, Data quality (`#data-quality`), What you can ask (`#what-you-can-ask`) and Try to break it (`#try-to-break-it`). One large number per screen at most, no cards. Tokens in `context/UI-REFERENCE.md`.
 
 **Every screen.** A status strip under the navigation names the dataset, when the pipeline ran, the patient count and the rule count, so it is always clear what data is loaded.
 

@@ -129,7 +129,7 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 ## D12 · `web/index.html` is exempt from the 300-line rule
 
-**Decision.** `web/index.html` is 543 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
+**Decision.** `web/index.html` is 661 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
 
 ---
 
