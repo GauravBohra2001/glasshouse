@@ -1,0 +1,62 @@
+id: CH-001
+name: metformin-hba1c-above-5.7
+version: 2
+description: >
+  Patients aged 18 or over at first metformin exposure, with a type 2 diabetes
+  diagnosis at any date, and at least one HbA1c above 5.7 % recorded on a
+  strictly later calendar day than the first metformin date.
+
+# Counts are outputs of the pipeline. None is written here, and none may be.
+entry_event:
+  name: first_metformin_exposure
+  table: gold_fact_medication
+  match:
+    - { field: code, operator: eq, value: "860975" }  # RxNorm, 24 HR metformin 500 MG ER tablet
+  date_field: start_date_shifted
+  aggregate: min
+  age_field: age_at_start  # completed years, computed in silver from true dates
+  secondary_match:
+    match:
+      - { field: description, operator: icontains, value: metformin }
+    note: >
+      Cross-check only. Descriptions are a weaker key than the RxNorm code: the export
+      replaced every comma inside a value with two spaces, so canonical RxNorm names
+      that contain commas do not match. The run reports whether both select the same patients.
+
+inclusion_criteria:
+  - id: IC-1
+    name: adult_at_entry
+    note: >
+      age_at_entry is completed years at the entry date, computed in silver from the
+      true birth and entry dates by the rule birth + INTERVAL 18 YEAR <= entry, never
+      date_diff('year', ...). Shifted dates are never used for age.
+    match:
+      - { field: age_at_entry, operator: gte, value: 18 }
+  - id: IC-2
+    name: type_2_diabetes_any_date
+    table: gold_fact_condition
+    match:
+      - { field: code, operator: eq, value: "44054006" }
+  - id: IC-3
+    name: hba1c_above_threshold_after_entry
+    table: gold_fact_observation
+    match:
+      - { field: code, operator: eq, value: "4548-4" }
+      - { field: value_num, operator: gt, value: 5.7 }
+      - { field: obs_date_shifted, operator: gt_day, value: entry_date }
+
+exit_criterion:
+  specified: false
+  note: >
+    The brief does not specify cohort exit. We report a one-row-per-person
+    prevalence count and state this gap rather than inventing an exit rule.
+
+sensitivity:
+  - name: baseline
+    description: The cohort exactly as defined above.
+  - name: hba1c_gte_5_7
+    description: An HbA1c of exactly 5.7 % also counts.
+    override: { criterion: IC-3, field: value_num, operator: gte }
+  - name: same_calendar_day_counts
+    description: An HbA1c on the first metformin day itself also counts.
+    override: { criterion: IC-3, field: obs_date_shifted, operator: gte_day }

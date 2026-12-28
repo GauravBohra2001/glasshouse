@@ -70,6 +70,27 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:**
 **Level:**
 
+### E4 · Data reconnaissance and silver rule corrections
+**Time:** Dec 28, ~02:00 ET
+**Tool:** Claude Code (Opus), DuckDB scratch scripts in /tmp, nothing written to the repo
+**Used for:** A full profile of the four CSVs before designing silver: every column's type, cardinality, nulls, formats, duplicates, orphans, sentinels and impossible values. An independent CH-001 count straight off the raw CSVs (66), confirmed by a second engine (Python `csv` module, also 66). Proposed corrections to the nine silver rules.
+**Rejected / Corrected:** PRD SR-004 "required field blank" as written would have quarantined 3,535 of 3,539 patients, because ZIP, MAIDEN, DRIVERS and other optional fields are blank; replaced with an explicit required list per table (0 rows on real data). SR-008 never fired (every patient has at least one observation row) and was in the wrong Kahn cell; redefined as no clinical observations (32) and moved to atemporal. Gaurav changed the agent's proposals in five places: age computed in silver from true dates instead of a 29 February exclusion in the property test; metformin entry on RxNorm code 860975 with description only as a cross-check; ENCOUNTER and PAYER pseudonymised instead of dropped; raw_row values truncated at 200 characters to keep base64 ECG images out; semantic.yaml as a whitelist that excludes special-category fields.
+**Level:** `SCAFFOLDED`
+
+### E5 · date_diff('year') rejected for age at entry
+**Time:** Dec 28, ~02:10 ET
+**Tool:** Claude Code (Opus), DuckDB
+**Used for:** Checking PRD IC-1, `date_diff('year', birth_date_shifted, entry_date) >= 18`.
+**Rejected / Corrected:** Rejected. DuckDB's `date_diff('year', '2000-12-31', '2018-01-01')` returns 18 for a person who is 17: it counts year boundaries, not birthdays. It also used shifted dates, and `birth + INTERVAL 18 YEAR` is not shift-invariant next to 29 February (2000-02-28 and 2018-02-27 shifted by one day flips from minor to adult). It gave the right answer on this data only because the youngest metformin starter is 22. Replaced with `age_at_start`, completed years computed in silver from true dates and equivalent to `birth + INTERVAL n YEAR <= at`, carried into gold as an integer. Tests: fixture patient P4 (17 at entry) and a hypothesis property at the year boundary. Breaking the fix back to `date_diff` turns both red.
+**Level:** `REVIEWED`
+
+### E6 · TIMESTAMPTZ date shift caught before silver was written
+**Time:** Dec 28, ~02:05 ET
+**Tool:** Claude Code (Opus), DuckDB
+**Used for:** Profiling the timestamp columns.
+**Rejected / Corrected:** DuckDB's session time zone on this machine is America/New_York, and its CSV auto-detect types START and DATE as TIMESTAMP WITH TIME ZONE. `'2003-04-27T03:01:56Z'::TIMESTAMPTZ::DATE` returns 2003-04-26, which moves 60,958 medication rows (16.4 %) and 247,736 observation rows (16.7 %) to the previous calendar day. CI runs in UTC, so a naive silver would have produced different dates on a laptop and in CI. The cohort count happened to stay 66 either way, which is exactly why it would not have been noticed. Fixed in two layers: every connection runs `SET TimeZone = 'UTC'` (db.py), and silver never casts through TIMESTAMPTZ (dates from `left(x, 10)`, timestamps from strict `strptime`). `test_dates.py` runs silver in a New York session; switching silver back to a TIMESTAMPTZ cast turns it red.
+**Level:** `REVIEWED`
+
 ---
 
 ## Running tally (fill at freeze)

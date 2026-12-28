@@ -53,9 +53,12 @@ glasshouse/
 │   └── CH-001-metformin-hba1c.yaml
 ├── glasshouse/
 │   ├── config.py           paths, thresholds, env
+│   ├── db.py               the only place a connection opens, pinned to UTC
 │   ├── rules.py            the rule registry. single source of truth.
 │   ├── bronze.py           ingest, nothing rejected
 │   ├── silver.py           validate, normalize, dedupe, quarantine
+│   ├── flags.py            repairs and flags to silver_flags, rule_counts
+│   ├── pipeline.py         one run: bronze, silver, flags, gold, cohorts
 │   ├── gold.py             pseudonymize, date shift, star schema
 │   ├── privacy.py          hmac ids, date offsets, suppression
 │   ├── cohort.py           load and compile cohort YAML
@@ -102,35 +105,60 @@ Typed, normalized, deduplicated, FK-validated. Every rejection goes to quarantin
 
 ```sql
 silver_patients(patient_sk, src_patient_id, birth_date DATE, death_date DATE, _src_file, _src_line)
-silver_conditions(condition_sk, patient_sk, code, description, start_date DATE, stop_date DATE, _src_file, _src_line)
-silver_medications(medication_sk, patient_sk, code, description, start_ts TIMESTAMP, start_date DATE, _src_file, _src_line)
-silver_observations(observation_sk, patient_sk, code, description, value_num DOUBLE, units, obs_ts TIMESTAMP, obs_date DATE, _src_file, _src_line)
+silver_conditions(condition_sk, patient_sk, encounter_id, code, description, start_date DATE, stop_date DATE, _src_file, _src_line)
+silver_medications(medication_sk, patient_sk, encounter_id, payer_id, code, description, start_ts TIMESTAMP, start_date DATE,
+                   stop_ts TIMESTAMP, stop_date DATE, base_cost DECIMAL(18,2), payer_coverage DECIMAL(18,2), dispenses BIGINT,
+                   total_cost DECIMAL(18,2), age_at_start INTEGER, _src_file, _src_line)
+silver_observations(observation_sk, patient_sk, encounter_id, code, description, value_num DECIMAL(18,4), value_text, units,
+                    obs_ts TIMESTAMP, obs_date DATE, _src_file, _src_line)
 
 silver_quarantine(batch_id, src_file, src_line, rule_id, kahn_category, reason, raw_row JSON, quarantined_at)
+silver_flags(batch_id, src_file, src_line, rule_id, kahn_category, action, detail, flagged_at)   -- repairs and flags
+rule_registry(rule_id, name, kahn_category, action, description)
+rule_counts(batch_id, rule_id, action, rows)                                                    -- every rule, zeros included
 run_log(batch_id, stage, table_name, rows_in, rows_out, rows_quarantined, started_at, ended_at, status)
 ```
 
+`run_log` enforces `rows_in = rows_out + rows_quarantined` for every table at every stage. A mismatch stops the run.
+
 ### The rule registry (`rules.py`)
 
-Each rule is one object: `id`, `name`, `kahn_category`, `description`, `predicate`, `action` (`quarantine` or `repair`). The registry is the single source of truth for the code, the quarantine log, the generated `source_to_target.md`, and the UI filter.
+Each rule is one object: `id`, `name`, `kahn_category`, `action` (`quarantine`, `repair` or `flag`), `description`, and its SQL: `checks` (quarantine), `rows_sql` (repairs and flags), or `count_sql` (a repair applied to every row of a kind). The registry is the single source of truth for the code, the quarantine log, the generated `source_to_target.md`, and the UI filter.
 
-| ID | Rule | Kahn category | Action |
-|---|---|---|---|
-| SR-001 | Date unparseable or ambiguous | Conformance, value | quarantine |
-| SR-002 | PATIENT not present in patients.csv | Conformance, relational | quarantine |
-| SR-003 | Exact duplicate row | Plausibility, uniqueness | quarantine |
-| SR-004 | Required field blank | Completeness, atemporal | quarantine |
-| SR-005 | HbA1c outside 2 to 25 % | Plausibility, atemporal | quarantine |
-| SR-006 | Lab value not in % | Conformance, value | repair if convertible (mmol/mol to %), else quarantine |
-| SR-007 | Event before birth or in the future | Plausibility, temporal | quarantine |
-| SR-008 | Patient with zero observations | Completeness, temporal | flag, do not quarantine |
-| SR-009 | Derived totals do not reconcile | Conformance, computational | flag |
+Quarantine checks run in this order, and a row is quarantined by the first it fails: SR-004, SR-001, SR-003, SR-002, SR-006, SR-005, SR-007. **SR-006 runs before SR-005**, otherwise a 39 mmol/mol row is quarantined as above 25 % instead of being converted.
 
-**Date vs timestamp.** medications and observations may carry full timestamps; patients and conditions may carry dates. Normalize to both: keep the timestamp where present, and derive a `*_date` DATE column. The cohort rule uses the DATE column, because the brief says *use the calendar dates as written*.
+"Rows on real data" is the count on `coherent-clinical-data-csv`, from the recon of 28 Dec. It is illustrative: the pipeline computes and prints every count, and none is hardcoded.
+
+| ID | Rule | Kahn category | Action | Rows on real data |
+|---|---|---|---|---|
+| SR-001 | Value does not match its declared format: dates `YYYY-MM-DD`, timestamps `YYYY-MM-DDTHH:MM:SSZ` by strict `strptime` (never a lenient `CAST`, which accepts a timestamp as a DATE), numeric VALUE must parse | Conformance, value | quarantine | 0 |
+| SR-002 | PATIENT not the Id of a valid patient. ENCOUNTER and PAYER cannot be validated: no encounters or payers file exists | Conformance, relational | quarantine | 0 |
+| SR-003 | Exact duplicate on every source column, lowest `_src_line` kept | Plausibility, uniqueness | quarantine | 1,249 (all observations) |
+| SR-004 | Required field blank. Required lists per table: patients `Id, BIRTHDATE`; conditions `PATIENT, START, CODE`; medications `PATIENT, START, CODE, DESCRIPTION`; observations `PATIENT, DATE, CODE, VALUE`. Never ENCOUNTER, UNITS, STOP, DEATHDATE or REASON*. A rule on every column would quarantine 3,535 of 3,539 patients | Completeness, atemporal | quarantine | 0 |
+| SR-005 | HbA1c outside 2 to 25 %, after any SR-006 conversion | Plausibility, atemporal | quarantine | 0 |
+| SR-006 | HbA1c not in %. mmol/mol is converted: `0.0915 x mmol/mol + 2.15`, rounded to 1 dp, `DECIMAL(4,1)`, matching source precision (39 mmol/mol is 5.7 %, not 5.7185 %). Any other unit is quarantined | Conformance, value | repair, else quarantine | 0 |
+| SR-007 | Event before birth, or after the date the batch ran (not `now()` at query time, so tests stay deterministic). Events after death are SR-010 | Plausibility, temporal | quarantine | 0 |
+| SR-008 | Patient with no clinical observations (only QALY, DALY, QOLS or cause of death) | Completeness, atemporal | flag | 32 |
+| SR-009 | Medication cost does not reconcile: `TOTALCOST = BASE_COST x DISPENSES` within 0.01, `PAYER_COVERAGE <= TOTALCOST` | Conformance, computational | flag | 0 of 371,210 |
+| SR-010 | Event after death | Plausibility, temporal | flag | 2,222 (141 medication starts, 2,081 observations) |
+| SR-011 | STOP before START | Plausibility, temporal | flag | 70 medications |
+| SR-012 | Conflicting values at the same instant: same patient, encounter, code, description and timestamp, different values. Exempt: 75325-1, 21908-9, 29303009, which legitimately carry several | Plausibility, uniqueness | flag | 1,030 |
+| SR-013 | Unit label contradicts magnitude, e.g. globulin 10834-0 labelled g/L with g/dL values. Never converted by label | Conformance, value | flag | 12,773 |
+| SR-014 | Timestamp normalized to UTC wall clock: strict `strptime`, naive TIMESTAMP, calendar date = first 10 characters as written | Conformance, value | repair | every timestamp row |
+| SR-015 | Drug name normalized to one spelling per RxNorm code (tall-man casing: PACLitaxel, medroxyPROGESTERone, oxyCODONE) | Conformance, value | repair | 519 |
+| SR-016 | Sentinel value read as NULL: the literal string `'null'` in UNITS | Conformance, value | repair | 1,539 |
+
+Repairs and flags never drop a row. Each repaired or flagged row gets one `silver_flags` row with the rule ID and a detail string.
+
+**Date vs timestamp.** patients and conditions carry `YYYY-MM-DD` dates; medications and observations carry `YYYY-MM-DDTHH:MM:SSZ` UTC timestamps. No column mixes formats. Dates come from `CAST(left(x, 10) AS DATE)` after a strict format check. Timestamps come from `strptime(x, '%Y-%m-%dT%H:%M:%SZ')` into a naive TIMESTAMP. **Never cast through TIMESTAMPTZ**: in a New York session it moves 16.4 % of medication rows and 16.7 % of observation rows to the previous day, and CI runs in UTC, so the same code would disagree with itself. Every connection runs `SET TimeZone = 'UTC'` (`db.py`). The cohort rule uses the DATE column, because the brief says *use the calendar dates as written*.
+
+**Age.** `age_at_start` on medications is completed years, computed in silver from the true birth and start dates so that `age >= n` exactly when `birth + INTERVAL n YEAR <= start`. Never `date_diff('year', ...)`, which counts year boundaries and calls someone born 2000-12-31 eighteen on 2018-01-01. Age is never recomputed from shifted dates.
 
 **Dedupe.** Exact duplicate on all source columns goes to SR-003, keeping the lowest `_src_line`. Report the count.
 
-**Suppressed values.** If any field carries a suppression marker rather than a value, preserve it as NULL. Never fill with 0.
+**Suppressed values.** If any field carries a suppression marker rather than a value, preserve it as NULL (SR-016). Never fill with 0.
+
+**Quarantine raw_row.** Any single value over 200 characters is cut to 200 and marked `[truncated from N chars]`. This keeps the base64 ECG images (up to 25,620 characters in VALUE) out of the log.
 
 ---
 
@@ -140,18 +168,29 @@ De-identified, date-shifted star schema. **No direct identifier reaches gold.**
 
 ```sql
 gold_dim_patient(patient_key, pseudo_id, birth_date_shifted DATE, age_band VARCHAR, deceased BOOLEAN)
-gold_fact_condition(patient_key, code, description, start_date_shifted, _src_file, _src_line)
-gold_fact_medication(patient_key, code, description, start_date_shifted, _src_file, _src_line)
-gold_fact_observation(patient_key, code, description, value_num, units, obs_date_shifted, _src_file, _src_line)
+gold_fact_condition(patient_key, encounter_key, code, description, start_date_shifted, stop_date_shifted, _src_file, _src_line)
+gold_fact_medication(patient_key, encounter_key, payer_key, code, description, start_date_shifted, stop_date_shifted,
+                     age_at_start INTEGER, _src_file, _src_line)
+gold_fact_observation(patient_key, encounter_key, code, description, value_num, units, obs_date_shifted, _src_file, _src_line)
 ```
 
-Dropped at silver-to-gold, not masked: name, address, city, zip, lat, lon, SSN, drivers, passport, maiden name, birthplace, and every source ID.
+Dropped at silver-to-gold, not masked: name, prefix, suffix, address, city, county, zip, lat, lon, SSN, drivers, passport, maiden name, birthplace, `HEALTHCARE_EXPENSES` (3,539 distinct values for 3,539 patients, a perfect fingerprint), `HEALTHCARE_COVERAGE`, and every source ID.
+
+**Pseudonymized, not dropped:** ENCOUNTER and PAYER become `encounter_key` and `payer_key`, `"E-"` or `"Y-"` plus the first 12 hex characters of `hmac_sha256(KEY, kind + "|" + id)`. The kind prefix keeps them unlinkable to patient pseudonyms. SR-012 groups by encounter, so the grouping must survive.
+
+**Shifted dates only.** No timestamp and no time-of-day column reaches gold. Minute:second is constant per patient for 2,162 of 3,517 patients, so time of day is a fingerprint that survives a date shift.
+
+**No text observation values in gold.** `value_text` (smoking status, HIV status, cause of death, ECG images) stays in silver.
+
+`patient_key` is numbered in `pseudo_id` order, so it says nothing about source file order. `age_band` uses true dates: age at death, or at the last observation in the data for the living, with 90 and over as `"90+"`. `age_at_start` is carried from silver as an integer.
 
 ### Privacy (`privacy.py`)
 
 **Pseudonymization.** `pseudo_id = "P-" + hmac_sha256(KEY, src_patient_id).hexdigest()[:12]`. Stable across runs for the same key.
 
-**Date shifting.** `offset_days = int(hmac_sha256(KEY, src_patient_id).hexdigest()[:8], 16) % 731 - 365`, so plus or minus one year. **The same offset applies to every date for that patient in all four files, including birth date.** That is what preserves age at event and the later-calendar-day relation, so the answer is invariant.
+**Date shifting.** `offset_days = int(hmac_sha256(KEY, src_patient_id).hexdigest()[:8], 16) % 731 - 365`, so plus or minus one year. **The same offset applies to every date for that patient in all four files, including birth date.** That preserves the later-calendar-day relation. Age is not derived from shifted dates at all (see section 5), because `birth + INTERVAL 18 YEAR` is not shift-invariant next to 29 February. Together these make the answer invariant for every key.
+
+**HMAC runs in SQL.** `privacy.py` builds HMAC-SHA256 from `sha256((K ^ opad) || unhex(sha256((K ^ ipad) || m)))`, with the pads passed as query parameters, so 300k encounter IDs hash in one pass and the key never lands in a table. `test_privacy.py` pins it to Python's `hmac`. If `GLASSHOUSE_DEID_KEY` is unset, the run uses a one-off random key and warns: pseudo IDs then differ between runs, the counts do not.
 
 **The key is PHI-equivalent.** `GLASSHOUSE_DEID_KEY` from env, never committed. The offset table is never an output.
 
@@ -165,27 +204,33 @@ Dropped at silver-to-gold, not masked: name, address, city, zip, lat, lon, SSN, 
 
 `cohorts/CH-001-metformin-hba1c.yaml`, in OHDSI grammar: entry event, inclusion criteria, exit.
 
+The file is the source of truth; this is its shape (version 2):
+
 ```yaml
 id: CH-001
 name: metformin-hba1c-above-5.7
-version: 1
-description: >
-  Patients aged 18 or over at first metformin exposure, with a type 2 diabetes
-  diagnosis at any date, and at least one HbA1c above 5.7 % recorded on a
-  strictly later calendar day than the first metformin date.
+version: 2
 entry_event:
   name: first_metformin_exposure
   table: gold_fact_medication
-  match: { field: description, operator: icontains, value: metformin }
-  aggregate: min(start_date_shifted)
+  match:
+    - { field: code, operator: eq, value: "860975" }   # RxNorm, the only metformin code in the data
+  date_field: start_date_shifted
+  aggregate: min
+  age_field: age_at_start                              # completed years, computed in silver from true dates
+  secondary_match:                                     # cross-check only, reported by every run
+    match:
+      - { field: description, operator: icontains, value: metformin }
 inclusion_criteria:
   - id: IC-1
     name: adult_at_entry
-    expression: "date_diff('year', birth_date_shifted, entry_date) >= 18"
+    match:
+      - { field: age_at_entry, operator: gte, value: 18 }
   - id: IC-2
     name: type_2_diabetes_any_date
     table: gold_fact_condition
-    match: { field: code, operator: eq, value: "44054006" }
+    match:
+      - { field: code, operator: eq, value: "44054006" }
   - id: IC-3
     name: hba1c_above_threshold_after_entry
     table: gold_fact_observation
@@ -195,12 +240,21 @@ inclusion_criteria:
       - { field: obs_date_shifted, operator: gt_day, value: entry_date }
 exit_criterion:
   specified: false
-  note: >
-    The brief does not specify cohort exit. We report a one-row-per-person
-    prevalence count and state this gap rather than inventing an exit rule.
+sensitivity:
+  - name: baseline
+  - name: hba1c_gte_5_7
+    override: { criterion: IC-3, field: value_num, operator: gte }
+  - name: same_calendar_day_counts
+    override: { criterion: IC-3, field: obs_date_shifted, operator: gte_day }
 ```
 
-**Verify the count two independent ways before moving on.** The pipeline path, and a single hand-written SQL query straight off bronze. If they disagree, stop and find out why. This gate is 25 points.
+**Entry matches on the RxNorm code, not the description.** The export replaced every comma inside a value with two spaces (`insulin human  isophane ...`), so canonical drug names containing commas do not match text. On this data both select the same 215 patients, and the run prints whether they agree.
+
+**No SQL comes from the YAML.** `cohort.py` validates the file with Pydantic, checks every field against the real gold columns, and binds every value as a query parameter. IC-1 is the rule `birth + INTERVAL 18 YEAR <= entry`, applied through `age_at_entry`, never `date_diff('year', ...)`.
+
+**Sensitivity.** The pipeline computes all three variants on every run. On this data (illustrative, never hardcoded) they are 66, 68 and 70. The answer is moved only by the threshold and the same-day choice: the time zone, the age method, deaths, the 2 to 25 range and the date shift all leave it at 66.
+
+**Verify the count two independent ways before moving on.** The pipeline path, and a single hand-written SQL query straight off the raw CSVs. If they disagree, stop and find out why. This gate is 25 points. Status on 28 Dec: pipeline 66, raw-CSV SQL 66, and a third engine (Python `csv` module) 66, each with step counts 3,539 / 215 / 215 / 215 / 66.
 
 ---
 
@@ -219,6 +273,8 @@ Each gold field is declared next to the transform that produces it:
 ```
 
 `semantic.py` emits `semantic.yaml` at build time, adding live row counts per field. **The agent reads only this file.** A description cannot drift from its transform because it is emitted by it.
+
+**`semantic.yaml` is a whitelist.** It holds only the fields CH-001 needs plus a small allowed set (diagnosis code, drug code, lab code and value, age band). A field not declared there cannot be queried. It never includes HIV status (33 positive), sexual orientation (1 bisexual), homelessness (204), abuse status (52 severe), or free-text cause of death (e.g. "Bullet wound" 30): each is a small special-category cell, and none of them reaches gold anyway.
 
 Origin for the one-pager: on a conversational analytics project, roughly half the logged defects were description problems rather than code problems, and 91 descriptions had to be rewritten by hand. A missing description does not throw, it produces a confident wrong answer.
 
@@ -255,9 +311,9 @@ Before returning a new result:
 
 With roughly 3,500 patients this is trivially cheap and it is correct, not approximate.
 
-Refusal copy:
+Refusal copy (illustrative: the difference is computed per query, never written in):
 
-> **Refused.** This query differs from "how many patients with type 2 diabetes" by 4 patients. Answering both would isolate them. Widen the filter or start a new session.
+> **Refused.** This query differs from "how many patients with type 2 diabetes" (382 on the real data) by 4 patients. Answering both would isolate them. Widen the filter or start a new session.
 
 In the one-pager, name all six controls and say which we implemented: query-set-size, query-set-overlap, complementary suppression, auditing, noise or rounding, differential privacy. Say plainly that base-size rules alone cannot catch differencing because each individual view passes on its own.
 
@@ -327,15 +383,17 @@ Every answer carries `source: "ai" | "fallback"` and a one-line note, one per fa
 
 `GET /lineage/{token}` returns, for the patients in that answer:
 
+Illustrative, with the counts from the real data on 28 Dec. Every number is computed at request time.
+
 ```
-answer 1,847 patients
-└── gold_fact_observation   1,847 rows matched
-    └── silver_observations  rules passed: SR-001, SR-005, SR-006
+answer 66 patients
+└── gold_fact_observation   658 HbA1c rows matched
+    └── silver_observations  rules passed: SR-004, SR-001, SR-003, SR-002, SR-006, SR-005, SR-007
         └── bronze_observations  _src_line: 4412, 4418, 4501 ...
-            └── quarantined on the way: 312 rows
-                SR-006  HbA1c in mmol/mol, converted   1,284
-                SR-007  observation dated 2199          3
-                SR-002  unknown patient                 9
+            └── quarantined on the way: 1,249 rows
+                SR-003  exact duplicate row             1,249
+                SR-006  HbA1c in mmol/mol, converted        0 (1 once the bad inputs are injected)
+                SR-002  unknown patient                     0 (1 once the bad inputs are injected)
 ```
 
 Cap the bronze line list at 50 with a count of the rest.
@@ -348,7 +406,7 @@ Writes a copy of the data folder with injected rows. Never modifies the original
 
 | # | Injected | Lands on | Production scenario it imitates |
 |---|---|---|---|
-| 1 | HbA1c of 39 with units `mmol/mol` | SR-006, repaired to 5.7 % | Analyser swapped, units changed mid-feed |
+| 1 | HbA1c of 39 with units `mmol/mol` | SR-006, repaired to 5.7 % (rounded to 1 dp, so it does not pass `> 5.7`; unrounded it would be 5.7185 and would) | Analyser swapped, units changed mid-feed |
 | 2 | Observation dated 2199-01-01 | SR-007 | Typo in a date field |
 | 3 | Medication row with an unknown PATIENT uuid | SR-002 | Late-arriving or deleted parent record |
 | 4 | Exact duplicate observation row | SR-003 | At-least-once delivery |
@@ -361,14 +419,16 @@ Report which got through. **Publish the ones that did.** An honest failure score
 ## 14. Tests
 
 `test_properties.py` with hypothesis:
-- **Date shift invariance.** For any key, the CH-001 count is unchanged. This is the proof that requirement 6 holds.
-- **Suppression monotonicity.** Adding a filter never increases a count.
-- **No NaN.** Every count is a non-negative integer or an explicit refusal.
+- **Date shift invariance.** For any key, the CH-001 step counts and all three variants are unchanged. This is the proof that requirement 6 holds. It holds for every key with no 29 February exclusion, because age comes from true dates in silver.
+- **Age.** `age >= n` exactly when `birth + INTERVAL n YEAR <= at`, tested at the year boundary where `date_diff('year')` goes wrong.
+- **Suppression monotonicity.** Adding a filter never increases a count. (Slice 2)
+- **No NaN.** Every count is a non-negative integer or an explicit refusal. (Slice 2)
 
-`test_cohort.py`: exact count on a committed small fixture.
-`test_privacy.py`: no identifier column survives to gold; pseudo IDs stable across two runs with the same key and different with a different key.
-`test_guard.py`: a differencing pair is refused; an unrelated pair is not.
-`test_rules.py`: each rule fires on a crafted row and does not fire on a clean one.
+`test_cohort.py`: exact step counts and variants on the committed fixture `tests/fixtures/mini/`, where each patient is planted to test one decision (17 at entry, exactly 5.7, same day, mmol/mol, no diabetes).
+`test_dates.py`: connections are pinned to UTC, and silver dates are the dates as written even in a New York or Tokyo session.
+`test_privacy.py`: SQL HMAC equals Python `hmac`; no identifier, source ID value or timestamp column survives to gold; pseudo IDs stable across two runs with the same key and different with a different key.
+`test_guard.py`: a differencing pair is refused; an unrelated pair is not. (Slice 2)
+`test_rules.py`: each rule fires on a crafted row and does not fire on a clean one; raw_row truncation; sentinels become NULL; every layer reconciles.
 
 CI runs lint, the tests, and a full pipeline run on the fixture folder.
 
@@ -397,10 +457,10 @@ Three tabs. Tokens in `context/UI-REFERENCE.md`.
 
 **Sources.** The generated source-to-target mapping and the semantic layer, rendered.
 
-Copy:
-> **1,847 patients** · from 3,539, with 312 rows quarantined on the way
+Copy (illustrative: real-data counts from 28 Dec, every number rendered from the API, none written into the page):
+> **66 patients** · from 3,539, with 1,249 rows quarantined on the way
 > **Suppressed.** 6 patients match, below the minimum of 10. Widen the age range or drop one filter.
-> **SR-006** · HbA1c in mmol/mol, not % · converted and kept · 1,284 rows
+> **SR-003** · exact duplicate row · quarantined, lowest line kept · 1,249 rows
 
 ---
 

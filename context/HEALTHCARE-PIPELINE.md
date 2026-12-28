@@ -14,19 +14,28 @@ Subtypes: conformance splits into value, relational and computational. Completen
 
 ### Our rule registry, mapped to Kahn
 
-| ID | Rule | Kahn category |
-|---|---|---|
-| SR-001 | Date unparseable or ambiguous format | Conformance, value |
-| SR-002 | PATIENT not present in patients.csv | Conformance, relational |
-| SR-003 | Exact duplicate row | Plausibility, uniqueness |
-| SR-004 | Required field blank | Completeness, atemporal |
-| SR-005 | HbA1c outside physiological range | Plausibility, atemporal |
-| SR-006 | Lab value not in % and not convertible | Conformance, value |
-| SR-007 | Event before birth or in the future | Plausibility, temporal |
-| SR-008 | Patient present with zero observations | Completeness, temporal |
-| SR-009 | Derived totals do not reconcile with components | Conformance, computational |
+Corrected on 28 Dec against a full profile of the data. `glasshouse/rules.py` is the source of truth; PRD section 5 carries the full descriptions and the real-data counts.
 
-Nine rules, every cell of the grid populated. SR-009 is the check Gaurav already ran at the Medicare project (TOT_BENES against AGED plus DISABLED, 99.3% match).
+| ID | Rule | Kahn category | Action |
+|---|---|---|---|
+| SR-001 | Value does not match its declared format (strict date, timestamp, numeric) | Conformance, value | quarantine |
+| SR-002 | PATIENT not present in patients.csv | Conformance, relational | quarantine |
+| SR-003 | Exact duplicate row | Plausibility, uniqueness | quarantine |
+| SR-004 | Required field blank (explicit list per table) | Completeness, atemporal | quarantine |
+| SR-005 | HbA1c outside 2 to 25 %, after SR-006 | Plausibility, atemporal | quarantine |
+| SR-006 | HbA1c not in %: mmol/mol converted, rounded to 1 dp, else quarantined | Conformance, value | repair, else quarantine |
+| SR-007 | Event before birth or after the run date | Plausibility, temporal | quarantine |
+| SR-008 | Patient with no clinical observations | Completeness, atemporal | flag |
+| SR-009 | Medication cost does not reconcile with its components | Conformance, computational | flag |
+| SR-010 | Event after death | Plausibility, temporal | flag |
+| SR-011 | STOP before START | Plausibility, temporal | flag |
+| SR-012 | Conflicting values at the same instant | Plausibility, uniqueness | flag |
+| SR-013 | Unit label contradicts magnitude | Conformance, value | flag |
+| SR-014 | Timestamp normalized to UTC wall clock | Conformance, value | repair |
+| SR-015 | Drug name normalized to one spelling per RxNorm code | Conformance, value | repair |
+| SR-016 | Sentinel value read as NULL | Conformance, value | repair |
+
+Seven of the eight cells are populated. **Completeness, temporal is empty**: SR-008 was filed there, but "no observations at all" is atemporal. The honest candidate is a living patient with no clinical record since 2020 (194 on the real data); it is not built. SR-009 is the check Gaurav already ran at the Medicare project (TOT_BENES against AGED plus DISABLED, 99.3% match); here it reconciles on 371,210 of 371,210 rows.
 
 **Say in the one-pager:** we implement a focused subset of the Kahn categories. OHDSI's DQD is the full implementation and we are not reproducing it.
 
@@ -84,7 +93,7 @@ The named defences, which is what the written answer should contain:
 
 **The feature of our own:** the brief says coding this is not required. So code it. A query log plus overlap control, in maybe forty lines.
 
-Live demo beat: the judge asks "how many patients with type 2 diabetes," gets 1,847. Then asks the same thing with one extra narrowing filter, and Glasshouse **refuses**, saying the difference between this query and the previous one would isolate fewer than 10 people. Nobody else will have that, and it exceeds a stated requirement in a way a judge can test in ten seconds.
+Live demo beat: the judge asks "how many patients with type 2 diabetes," gets 382 (the real-data count, illustrative: it is computed, never written in). Then asks the same thing with one extra narrowing filter, and Glasshouse **refuses**, saying the difference between this query and the previous one would isolate fewer than 10 people. Nobody else will have that, and it exceeds a stated requirement in a way a judge can test in ten seconds.
 
 ---
 
@@ -107,7 +116,7 @@ SCD2 and `change_hash` do **not** apply here, because the source is a one-shot e
 
 ## 6. What this changes in the build
 
-1. Rule IDs carry a Kahn category. The quarantine log groups by it. Nine rules, full grid.
+1. Rule IDs carry a Kahn category. The quarantine log groups by it. Sixteen rules, seven of eight cells (completeness, temporal is empty, see section 1).
 2. The cohort is a versioned YAML artifact with entry, inclusion and exit sections, and the missing exit criterion is called out.
 3. Privacy claims are Expert Determination, never Safe Harbor, and the offset is treated as PHI with the key uncommitted.
 4. The differencing guard gets built, not just written, and becomes the feature of our own.
