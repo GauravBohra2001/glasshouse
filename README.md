@@ -18,9 +18,13 @@ Built for Dumroo Hackathon 2026, Problem 3 (Mini Clinical Data Platform).
 | Type 2 diabetes (SNOMED 44054006), at any date | 215 |
 | An HbA1c (LOINC 4548-4) above 5.7 % on a strictly later calendar day | **66** |
 
+Two criteria remove nobody here: every patient on metformin in this dataset is already 18 or over at their first prescription, and every one of them already carries the type 2 diabetes code. The cohort is decided entirely by the HbA1c criterion. That is a property of this dataset, not of the definition, and it would not hold on another.
+
 The count was checked three independent ways: the pipeline, one SQL query straight off the raw CSVs, and a plain Python scan of the CSVs. All three agree.
 
-Two other defensible readings were computed but are not the answer. Counting an HbA1c of exactly 5.7 gives 68, and counting an HbA1c on the first metformin day gives 70. Both are within 10 patients of 66, so the page reports 66 and says the choice of definition doesn't materially change it. Showing all three numbers side by side would identify those few patients.
+Two other defensible readings were computed but are not the answer. One varies the 5.7 % boundary, the other varies the same-day rule. Both land within 10 patients of 66. Whether that difference matters for your analysis is a judgement we do not make for you.
+
+The page does not show the other two counts, and neither does this README. They differ from 66 by small margins, and releasing all three would single out the handful of patients in the gaps. The pipeline's console output and the design documents in this repo do show them, because whoever runs the pipeline or reads its specification already holds the data; the gate protects the query API, not the operator. See docs/decisions.md, D5.
 
 ## Architecture
 
@@ -154,7 +158,7 @@ python -m glasshouse run --data ./data/coherent-clinical-data-csv
 This takes a few seconds and prints three blocks:
 - the rows in and out of each layer;
 - how many rows each of the 17 rules affected;
-- the CH-001 step counts ending in 66, followed by the three readings: 66, 68 and 70.
+- the CH-001 step counts ending in 66, followed by the three readings.
 
 It writes `out/glasshouse.duckdb` and `out/semantic.yaml`.
 
@@ -240,4 +244,4 @@ The live evaluation against Azure OpenAI is skipped unless you set `GLASSHOUSE_L
 
 ## Demo video
 
-Demo video: link to be added.
+Link to be added.

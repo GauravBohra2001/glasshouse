@@ -73,7 +73,7 @@ def disclose(d: Deps, cohort: str, ask: str, base_fields: dict[str, Any]) -> Age
                f"{', '.join(c.name for c in within) or 'none'}; withheld or suppressed: "
                f"{', '.join(c.name for c in counts if c.status in ('withheld', 'suppressed')) or 'none'}")
 
-    if len(released) > 1:  # the definitional choice changes the answer: ask, with every releasable count
+    if len(released) > 1:  # another reading clears the disclosure bound: ask which is meant, with every releasable count
         lines = [ask, *(f"  {c.name}: {c.value:,} patients. {c.description}" for c in released)]
         if within:
             lines.append(f"  {_within_sentence(within)}.")

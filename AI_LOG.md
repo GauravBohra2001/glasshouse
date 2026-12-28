@@ -57,18 +57,25 @@ Each entry is tagged with how much of the result is the agent's.
 **Level:** `REVIEWED`
 
 ### E2 · Problem selection
-**Time:**
-**Tool:**
-**Used for:**
-**Rejected / Corrected:**
-**Level:**
+**Time:** Dec 27, before 01:29 ET Dec 28 (the PRD for Problem 3 was committed at 01:29, `10d9205`). Written at freeze from the record, not at the time.
+**Tool:** Claude (chat), per `context/HACKATHON.md` decision D1 ("Chat for research and selection").
+**Used for:** Choosing Problem 3. The reasons on record are in `context/HACKATHON.md`: the company's open role names data pipelines, and Problem 3 is a data pipeline. `context/DOMAIN-EDGE.md` maps Gaurav's earlier clinical-data work to the eight P3 requirements.
+**Rejected / Corrected:** Nothing was recorded as rejected. The decision row (D3 in `context/HACKATHON.md`) was left blank at the time, so this entry cannot say which alternatives were weighed.
+**Level:** not recorded
 
-### E3 ·
-**Time:**
-**Tool:**
-**Used for:**
-**Rejected / Corrected:**
-**Level:**
+### E3 · PRD, agent rules and reference context
+**Time:** Dec 28, committed 01:29 (`10d9205`) and 01:43 ET (`e6291b2`). Written at freeze from the record, not at the time.
+**Tool:** Claude (chat) for drafting, per `context/HACKATHON.md` D1.
+**Used for:** `PRD.md`, `CLAUDE.md`, the six `context/` files, and the frame of this log.
+**Rejected / Corrected:** The PRD as committed carried defects that were caught later in the build, each logged when it was found:
+- the `date_diff('year', ...)` age criterion and the shift-invariance property test (E5);
+- the TIMESTAMPTZ date trap (E6);
+- the refusal copy that printed the protected count (E8);
+- synonyms on every field (E9, E19);
+- the "required field blank" rule that would have quarantined 3,535 of 3,539 patients, and the SR-008 rule that never fired (E4).
+
+None was caught when the PRD was written.
+**Level:** `SCAFFOLDED`. Not recorded at the time; assigned at freeze because the PRD was AI-drafted, then corrected in the build.
 
 ### E4 · Data reconnaissance and silver rule corrections
 **Time:** Dec 28, ~02:00 ET
@@ -175,16 +182,44 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** The clone test found five gaps, all fixed. Commands fail outside the repo root because the package is not installed, and the README did not say so. There was no command to create `data/` and unzip into it. There was no hint for a missing Python 3.14. `serve` printed nothing, so it looked hung. The CLI echoed the guard's internal run reference in refusals. Still open: the data zip's URL is not in the repo, so the README points to the Problem 3 brief.
 **Level:** `SCAFFOLDED`
 
+### E19 · Freeze review: the places the AI was wrong, and how each was caught
+**Time:** Dec 28, ~05:55 ET. A review written at freeze. Each item points to the entry written when it was found.
+**Tool:** Claude Code (Opus), reading this log, `git log` and the tests
+**Used for:** Collecting in one place the errors that would have shipped, all of them in material the AI produced.
+- **A false property test.** The PRD specified "for any key, the CH-001 count is unchanged" as the proof that date shifting preserves the answer. That is false in general: `birth + INTERVAL 18 YEAR` is not shift-invariant next to 29 February (birth 2000-02-28 and entry 2018-02-27, both shifted by one day, flip from 17 to 18). It was fixed structurally rather than by excluding the case: age is computed in silver from true dates, before any shift, and carried into gold as an integer. The property now holds for every key, and `tests/test_properties.py` checks it with hypothesis (E5).
+- **A wrong age rule.** The PRD's age-18 criterion used `date_diff('year', ...)`, which counts year boundaries, not birthdays, and so calls someone born 2000-12-31 eighteen on 2018-01-01. It was replaced by `birth + INTERVAL n YEAR <= at`. Fixture patient P4 and a boundary property test fail if the old rule returns (E5, E7).
+- **Synonyms against vendor guidance.** The PRD put synonyms on every semantic field, against Snowflake's current guidance to keep them for unique or industry-specific terms. Narrowing them to HbA1c, metformin, type 2 diabetes and the three code systems introduced a regression: "not aged 18-29" was read as "aged 18-29". The routing eval caught it on its first run, before any commit (E9, D7).
+- **A control that leaked what it protected.** The PRD's suppression copy printed the suppressed count ("6 patients match"), and its refusal copy printed the size of the difference. Both released the number the control exists to withhold (E8). Later, the refusal said "start a new session" and the page put a "new session" link beside it, offering the bypass to the guard. Both were removed when the session moved server-side (E16, D15).
+- **A router that answered the wrong question.** When a word did not map, the no-key router dropped it and answered a narrower question ("smokers" returned the plain diabetes count). It also returned an OR for "and", and the inverse for "without": the count of patients with type 2 diabetes for "without type 2 diabetes". After it was made to fail closed, the loose-wording eval went from 2 of 11 to 13 of 13 on the no-key path; the live path, 11 of 11 before, also passed all 13 (E13, D13).
+
+**Rejected / Corrected:** Every item above is a correction. In each case the AI's output was wrong. A test, an eval, a probe of the data or a review caught it, never a user.
+**Level:** `REVIEWED`
+
 ---
 
-## Running tally (fill at freeze)
+## Running tally (filled at freeze, Dec 28 ~05:55 ET)
 
-- Files generated and shipped largely as written:
-- Files scaffolded then substantially rewritten:
-- Files hand-written:
-- Agent proposals rejected outright:
-- Bugs the agent introduced that tests caught:
-- Bugs the agent introduced that tests missed, and how they were found:
+**Entries by delegation level** (19 entries; the agent set each level when it wrote the entry, and Gaurav may revise any of them):
+
+| Level | Count | Entries |
+|---|---|---|
+| `GENERATED` | 1 | E11 |
+| `SCAFFOLDED` | 12 | E3, E4, E7, E9, E10, E12, E13, E14, E15, E16, E17, E18 |
+| `REVIEWED` | 5 | E1, E5, E6, E8, E19 |
+| `HAND` | 0 | none recorded |
+| `REJECTED` | 0 | no entry's output was discarded whole; rejected proposals are listed below |
+| not recorded | 1 | E2 |
+
+- **Agent proposals rejected outright (2):**
+  - hiding the next-smallest group to protect a grouped answer, rejected for complementary suppression's known weakness (E12, D11);
+  - a clarify that listed every variant and let the guard mark two "withheld", rejected as reading like a malfunction (E10).
+- **Bugs the agent introduced that tests or evals caught (1):** the negation regression after synonyms were narrowed, caught by the routing eval (E9).
+- **Bugs the agent introduced that tests missed, and how they were found (10):**
+  - Found by **screenshot review:** a nested-row bug printing `[object HTMLTableRowElement]`; Catalog losing its header to a fragment jump; a "Show rows" control on SR-014, which has no rows; the thread's "Open" control rendered in ink rather than teal (E16, E17).
+  - Found by **the clean-clone test:** a silent `serve`, and the CLI echoing internal run references (E18).
+  - Found by **review:** an unconditional "the baseline would be 67" claim in the injector report; an `if False` placeholder test that asserted nothing; session answers outliving the guard memory after a rebuild (E15, E16).
+  - Found by **mutation testing:** the age property test, which passed even with the bug it guards against (E7).
+- **Mutation checks:** each control was broken on purpose and its test watched go red: suppression, the guard, the sanitizer, the iteration budget, declared ambiguity, the disclosure threshold in both directions, the fail-closed check, the TIMESTAMPTZ cast, the HbA1c rounding and `date_diff`.
 
 ---
 
