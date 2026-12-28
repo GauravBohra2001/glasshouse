@@ -129,7 +129,7 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 ## D12 · `web/index.html` is exempt from the 300-line rule
 
-**Decision.** `web/index.html` is 497 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
+**Decision.** `web/index.html` is 543 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
 
 ---
 
@@ -162,4 +162,16 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 **Decision, part 1: the accidental path is closed.** A browser's session now lives on the server. `POST /ask` without a `session_id` uses an opaque HttpOnly cookie, and the guard's log and the visible thread (`session_answers`, `GET /session`) are keyed by it. A page reload therefore keeps both: the refused question stays refused, and the earlier questions are still on screen. The refusal copy no longer says "start a new session", and the page no longer offers a control for it, because next to a refusal either one hands over the bypass. `tests/test_api_session.py` checks it, and so does a check against the running server: after a reload the second question is refused and the thread comes back.
 
 **Decision, part 2: the deliberate path is published, not defeated.** A cleared cookie, a second browser or a script with no cookie still gets a fresh session, and bad input 5c still gets through that way. It stays in the injector's report and in PRD section 13 as a published limitation. Defeating it needs a **persistent per-analyst query budget**, which is the differential-privacy answer. That in turn needs an analyst identity that outlives a browser, and a budget accounted across every query that analyst ever makes. It is out of scope for this build. A shared log across all sessions would also close it, but it would refuse one analyst because of another's question.
+
+---
+
+## D16 · Access control attaches at one chokepoint, the QuerySpec validator
+
+**Context.** The build has no sign-in. A reviewer will ask who is allowed to ask what.
+
+**Decision.** No authentication is implemented, and that is deliberate. The design answer is that access control has exactly one place to attach. Every patient count passes through `query.validate` before any SQL exists, whichever path the question took: the model, the rule-based router, a script, a lineage expansion, the conditional-disclosure check or the injector's query chain. The callers were checked: `query.run` validates before it compiles (`query.py:208-209`), as do `disclosure.py:23`, `inject_report.py:33-34` and `lineage.py:116` and `:174`. A role attaches at the validator and does two things. It narrows the field whitelist the validator checks against, so a field outside the role simply does not exist for that caller. It raises the suppression floor above `MIN_CELL`, so the size check and the differencing guard refuse more. Nothing else changes: not the pipeline, the semantic layer, the agent, the guard or the page.
+
+**Scope of the claim.** It covers patient counts. The Data quality screen's two routes (`/run`, `/rules/{id}/rows`) count rows, not patients, and do not pass through the validator. A deployment would put them behind the same role at the route.
+
+**What is not built.** Identity, roles, and a per-role floor. The validator takes the whitelist from `semantic.yaml` and the floor from `config.MIN_CELL`; a role would supply both.
 

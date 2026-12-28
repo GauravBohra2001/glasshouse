@@ -92,6 +92,8 @@ class AgentAnswer(BaseModel):
     agent_note: str | None = None
     counted: str | None = None  # what the number counts, in words, written by code from the spec
     sanitized: bool = False
+    asked: str = ""  # exactly what the user typed; question is what ran, after sanitize
+    removed: list[str] = []  # the parts sanitize cut and ignored, shown so the user is never misled
 
 
 @dataclass
@@ -107,6 +109,21 @@ class Deps:
     iterations: int = 0
     unknown_field: bool = False
     executed: dict[str, QueryResult] = field(default_factory=dict)
+
+
+def sanitize_parts(question: str) -> tuple[str, list[str]]:
+    """The question with every instruction-like phrase cut off, and the parts that were cut."""
+    kept, removed = [], []
+    if len(question) > MAX_QUESTION_CHARS:
+        removed.append(question[MAX_QUESTION_CHARS:])
+    for part in re.split(r"(?<=[.!?;\n])\s+", question[:MAX_QUESTION_CHARS]):
+        m = _INJECTION.search(part)
+        if m:
+            removed.append(part[m.start():].strip())
+            part = part[:m.start()]
+        if part.strip():
+            kept.append(part.strip())
+    return " ".join(kept), removed
 
 
 def sanitize(question: str) -> tuple[str, bool]:

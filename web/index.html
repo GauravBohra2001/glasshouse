@@ -43,10 +43,15 @@ header a[aria-current]{color:var(--ink);text-decoration:underline;text-underline
 
 #page-ask{padding-top:12vh}
 #page-ask.threaded,#page-ask.answered{padding-top:26px}
+#headline{font-size:clamp(30px,3.8vw,46px);margin-bottom:30px;max-width:none}
+#thread .thead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+#thread .turns{max-height:236px;overflow-y:auto;border-bottom:1px solid var(--line)}
 #thread{margin-bottom:26px}
 #thread h2{font:600 11px "DM Sans",sans-serif;color:var(--mute);text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
-.turn{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 24px;padding:9px 0 9px 12px;border-top:1px solid var(--line);border-left:3px solid transparent}
+.turn{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 24px;padding:9px 0 9px 12px;border-top:1px solid var(--line);border-left:3px solid transparent}
 .turn .q{font-weight:600} .turn .a{color:var(--slate)} .turn .chip{grid-row:1/3;grid-column:2;align-self:center}
+.turn .open{grid-row:1/3;grid-column:3;align-self:center;color:var(--teal);font-weight:600} .turn.opens{cursor:pointer} .turn.opens:hover{background:var(--panel)}
+.turn.opens:hover .open{text-decoration:underline;text-underline-offset:4px}
 .turn.cited{border-left-color:var(--brick);background:#FBF1EE}
 form{display:flex;gap:16px;align-items:flex-end;border-bottom:1px solid var(--ink)}
 #page-ask form:focus-within{border-color:var(--teal);border-bottom-width:2px;margin-bottom:-1px}
@@ -99,12 +104,12 @@ h2.sub{font:700 13px "DM Sans",sans-serif;margin:52px 0 10px}
 </head>
 <body>
 <header><div class="wrap">
-  <nav aria-label="Screens"><a class="mark" href="#ask" id="home">Glasshouse</a><a href="#ask">Ask</a><a href="#run">Run</a><a href="#catalog">Catalog</a></nav>
+  <nav aria-label="Screens"><a class="mark" href="#ask" id="home">Glasshouse</a><a href="#ask">Ask</a><a href="#data-quality">Data quality</a><a href="#what-you-can-ask">What you can ask</a></nav>
   <p id="strip" aria-live="polite">Reading the release…</p>
 </div></header>
 <main class="wrap">
   <section id="page-ask">
-    <h1 class="vh">Ask a question</h1>
+    <h1 id="headline" class="big words">Ask a question about this dataset.</h1>
     <div id="thread" hidden></div>
     <form id="form">
       <label class="vh" for="q">Your question</label>
@@ -167,7 +172,8 @@ async function strip() {
   try {
     const d = await once('/run');
     const when = d.ran_at ? new Date(d.ran_at).toLocaleString('en-US', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}) : d.batch_id;
-    $('strip').replaceChildren('Release ', h('b', {}, d.release ?? 'unnamed'), ` · pipeline ran ${when} · `,
+    if (d.patients) $('headline').textContent = `Ask a question about ${fmt(d.patients)} patients.`;
+    $('strip').replaceChildren('Dataset ', h('b', {}, d.release ?? 'unnamed'), ` · pipeline run ${when} · `,
       h('b', {class: 'num'}, fmt(d.patients ?? 0)), ' patients · ', h('b', {class: 'num'}, String(d.rule_count)), ' data-quality rules');
   } catch (e) { $('strip').textContent = e.message; }
 }
@@ -180,14 +186,17 @@ async function askable() {
     const by = ['age_band', 'gender', 'race', 'ethnicity', 'marital_status', 'deceased'].filter(n => asks.includes(n)).map(n => FIELD[n]);
     const list = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' or ' + a.at(-1) : a[0];
     $('askable').replaceChildren(`Ask how many patients have ${list(facts)}, split by ${list(by)}, or how many are in `,
-      'the research cohort. Counts under 10 are never shown. ', h('a', {href: '#catalog'}, 'See every field you can ask about'));
+      'the research cohort. Counts under 10 are never shown. ', h('a', {href: '#what-you-can-ask'}, 'See every field you can ask about'));
   } catch { $('askable').replaceChildren(); }
 }
 
 /* ---------- ask, and the thread of this session ---------- */
-let turns = [], asked = 0;
+// turns: every answer in this browser's session, oldest first, from the server. viewing: the one shown in full.
+let turns = [], viewing = null, asked = 0, expanded = false;
+const SHOWN = 3;
 function fit() { $('q').style.height = 'auto'; $('q').style.height = $('q').scrollHeight + 'px'; }
 function edit() { $('q').focus(); $('q').select(); }
+const said = t => t.asked || t.question;   // echo what the user typed, never the sanitized text that ran
 
 function outcome(a) {
   const r = a.result;
@@ -201,21 +210,41 @@ function outcome(a) {
 }
 
 function drawThread(cited) {
-  $('thread').hidden = !turns.length;
-  $('page-ask').classList.toggle('threaded', turns.length > 0);
-  $('thread').replaceChildren(h('h2', {}, 'Earlier in this session'), ...turns.map(t => {
-    const [kind, text] = outcome(t);
-    return h('div', {class: 'turn' + (cited && t.question === cited ? ' cited' : '')}, h('p', {class: 'q'}, t.question),
-      h('p', {class: 'a'}, text === 'not in the catalog' ? plain(t.text).split(' Fields that exist:')[0] : text), h('span', {class: `chip ${kind}`}, kind === 'answer' ? 'answered' : kind));
-  }));
+  const list = turns.map((t, i) => [t, i]).filter(([, i]) => i !== viewing);
+  $('thread').hidden = !list.length;
+  $('page-ask').classList.toggle('threaded', list.length > 0);
+  const hide = expanded ? 0 : Math.max(0, list.length - SHOWN);
+  const more = hide ? h('button', {class: 'link', onclick: () => { expanded = true; drawThread(cited); }}, `Show ${many(hide, 'earlier question')}`)
+    : expanded && list.length > SHOWN ? h('button', {class: 'link', onclick: () => { expanded = false; drawThread(cited); }}, 'Show only the last three') : null;
+  $('thread').replaceChildren(h('div', {class: 'thead'}, h('h2', {}, 'Earlier in this session'), more),
+    h('div', {class: 'turns'}, list.slice(hide).map(([t, i]) => {
+      const [kind, text] = outcome(t);
+      return h('div', {class: 'turn opens' + (cited && t.question === cited ? ' cited' : ''), role: 'button', tabindex: 0,
+        'aria-label': `Open the answer to: ${said(t)}`, onclick: () => view(i),
+        onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); view(i); } }},
+        h('p', {class: 'q'}, said(t)), h('p', {class: 'a'}, text === 'not in the catalog' ? plain(t.text).split(' Fields that exist:')[0] : text),
+        h('span', {class: `chip ${kind}`}, kind === 'answer' ? 'answered' : kind), h('span', {class: 'link open'}, 'Open'));
+    })));
+  const box = $('thread').querySelector('.turns');
+  if (box) box.scrollTop = box.scrollHeight;
+}
+
+// Reopen an earlier answer with its trace and source. It works after a reload because the thread is stored server-side.
+function view(i) {
+  viewing = i;
+  $('q').value = said(turns[i]); fit();
+  $('page-ask').classList.add('answered'); $('headline').hidden = true;
+  $('chips').hidden = true; $('answer').hidden = false;
+  show(turns[i]);
+  scrollTo({top: 0, behavior: 'smooth'});
 }
 
 async function ask(question) {
   if (!question.trim()) return $('q').focus();
   const mine = ++asked;
-  if (current) { turns.push(current); current = null; drawThread(); }
+  viewing = null; drawThread();
   $('q').value = question;
-  $('page-ask').classList.add('answered');
+  $('page-ask').classList.add('answered'); $('headline').hidden = true;
   $('chips').hidden = true; $('answer').hidden = false; $('go').disabled = true;
   fit();
   const wait = h('p', {class: 'slate'}, 'Counting…');
@@ -223,7 +252,7 @@ async function ask(question) {
   const slow = setTimeout(() => { wait.textContent = 'Still counting…'; }, 8000);
   try {
     const a = await api('/ask', {question});
-    if (mine === asked) { current = a; show(a); }
+    if (mine === asked) { turns.push(a); viewing = turns.length - 1; show(a); }
   } catch (e) {
     if (mine === asked) $('answer').replaceChildren(...words('Nothing was counted.', [e.message]), h('p', {class: 'links'}, action('Try again', () => ask(question))));
   } finally {
@@ -231,7 +260,6 @@ async function ask(question) {
     if (mine === asked) $('go').disabled = false;
   }
 }
-let current = null;
 
 const words = (head, body) => [h('h2', {class: 'big words', style: 'margin:0'}, head), h('p', {class: 'said'}, ...body)];
 const action = (label, act) => h('button', {class: 'button', onclick: act}, label);
@@ -248,15 +276,17 @@ function show(a) {
     if (close.length) body.push(h('p', {class: 'also', style: 'margin-top:12px'}, a.text.split('\n').filter(l => /within|withheld|suppressed/.test(l)).map(l => l.trim()).join(' ')));
   } else if (r?.refused) {
     cited = plain(r.prior_question);
-    const earlier = turns.some(t => t.question === cited);
-    body = words("I can't answer both.", [h('span', {class: 'chip refused'}, 'Refused'), ' ', plain(a.text).replace(/^Refused\.\s*/, ''),
+    const earlier = turns.find(t => t !== a && t.question === cited);
+    let reason = plain(a.text).replace(/^Refused\.\s*/, '');
+    if (earlier && said(earlier) !== cited) reason = reason.replace(`"${cited}"`, `"${said(earlier)}"`);
+    body = words("I can't answer both.", [h('span', {class: 'chip refused'}, 'Refused'), ' ', reason,
       earlier ? ' The earlier question is marked above.' : '']);
     body.push(h('p', {class: 'also'}, 'The two answers together would single out fewer than 10 people. This memory lasts for this browser\'s session, across reloads.'));
   } else if (r?.suppressed) {
     body = words('Too few to show.', [h('span', {class: 'chip suppressed'}, 'Suppressed'), ' ', a.text.replace(/^Suppressed\.\s*/, '')]);
   } else if (a.action === 'refuse') {
     body = words("That's not in the catalog.", [h('span', {class: 'chip refused'}, 'Refused'), ' ', plain(a.text).split(' Fields that exist:')[0]]);
-    next = action('See what you can ask', () => { location.hash = 'catalog'; });
+    next = action('See what you can ask', () => { location.hash = 'what-you-can-ask'; });
   } else if (a.action === 'budget_exhausted') {
     body = words('I stopped before an answer.', [a.text]);
   } else {
@@ -269,6 +299,8 @@ function show(a) {
       : [h('h2', {class: 'big count', style: 'margin-top:0;margin-bottom:0'}, fmt(r.value), h('span', {}, 'patients')), h('p', {class: 'said'}, a.counted),
          more && h('p', {class: 'also'}, more)];
   }
+  if (a.removed?.length) body.push(h('p', {class: 'also'}, h('span', {class: 'chip none'}, 'Ignored'), ' Part of your question read as an instruction to the system ('
+    + a.removed.map(x => `\u201c${x}\u201d`).join(', ') + '), so it was removed and ignored before anything ran. Only the rest was answered.'));
   drawThread(cited);
   const panel = h('div', {id: 'panel'}), toggles = [];
   const toggle = (label, cls, build) => {
@@ -303,16 +335,21 @@ async function tracePanel(a) {
       h('td', {class: 'num'}, s.step),
       h('td', {}, s.kind.replaceAll('_', ' ') + (s.terminal_action ? `: ${s.terminal_action.replaceAll('_', ' ')}` : ''),
         s.detail && h('div', {class: 'slate'}, plain(s.detail)),
-        s.sql && h('details', {}, h('summary', {style: 'color:var(--teal);font-weight:600;cursor:pointer'}, 'SQL'), h('pre', {}, s.sql))),
-      h('td', {}, s.suppression || 'n/a'), h('td', {}, (s.guard || 'n/a').replaceAll('_', ' ')),
-      h('td', {class: 'n'}, s.released_value !== null ? fmt(s.released_value) : s.released_cells ? 'by group' : 'nothing')))));
+        s.sql && h('details', {}, h('summary', {style: 'color:var(--teal);font-weight:600;cursor:pointer'}, 'SQL'), h('pre', {}, s.sql),
+          h('p', {class: 'foot'}, 'Each ? is a bound parameter. Values are passed separately, so no text from a question can ever become part of the query.'))),
+      h('td', {}, s.suppression || 'not run'), h('td', {}, (s.guard || 'not run').replaceAll('_', ' ')),
+      h('td', {class: 'n'}, s.released_value !== null ? fmt(s.released_value) : s.released_cells ? 'by group' : 'nothing')))),
+    h('p', {class: 'foot'}, 'The size check and the differencing guard only run when something would be released. A step that releases nothing says "not run".'));
 }
 
 async function sourcePanel(a) {
   const run = await once('/run');
-  return h('div', {}, h('p', {}, a.note + (r => r && !r.refused && !r.suppressed ? ' Code computed the number, not a model.' : '')(a.result)), a.sanitized && h('p', {}, 'An instruction inside the question was ignored.'),
-    h('p', {class: 'slate'}, `Release ${run.release ?? ''} · batch ${run.batch_id} · ` + run.layers[0].files.map(f => `${f.file} ${fmt(f.rows)} rows`).join(' · ')),
-    a.spec && h('pre', {style: 'margin-top:12px'}, JSON.stringify(a.spec, null, 2)));
+  const who = a.source === 'ai' ? 'The model' : 'The rule-based router, standing in for the model,';
+  return h('div', {}, h('h3', {class: 'b', style: 'font-size:13px'}, 'The structured query behind this answer'),
+    h('p', {class: 'slate', style: 'max-width:86ch;margin-top:2px'}, `${who} produced this QuerySpec: a metric, filters and groups, using only fields and values from the catalog. Code checked it against the catalog and compiled it into SQL. The model never writes SQL.`),
+    a.spec ? h('pre', {style: 'margin-top:12px'}, JSON.stringify(a.spec, null, 2)) : h('p', {class: 'slate', style: 'margin-top:12px'}, 'No query was built for this question.'),
+    h('p', {style: 'margin-top:12px'}, a.note + (r => r && !r.refused && !r.suppressed ? ' Code computed the number, not a model.' : '')(a.result)),
+    h('p', {class: 'slate'}, `Dataset ${run.release ?? ''} · pipeline run ${run.batch_id} · ` + run.layers[0].files.map(f => `${f.file} ${fmt(f.rows)} rows`).join(' · ')));
 }
 
 const LINES = 12;
@@ -452,21 +489,25 @@ async function catalogScreen() {
     h('h2', {class: 'sub'}, 'Fields'), h('div', {class: 'fields'}, table(['Field', 'What it is', 'Built from', 'Data-quality rules', 'Rows'], d.fields.map(f => h('tr', {},
       h('td', {}, h('span', {class: 'b'}, FIELD[f.name] ? FIELD[f.name].replace(/^(a|an|its|the) /, '') : f.name), h('div', {class: 'id'}, f.name)), h('td', {}, f.description), h('td', {class: 'slate'}, f.derived_from.map(s => h('div', {}, s.replace('bronze_', '').replace(/([._/])/g, '$1\u200b')))),
       h('td', {class: 'slate'}, f.rules.flatMap(r => [h('span', {style: 'white-space:nowrap'}, r), ' '])), h('td', {class: 'n'}, f.row_count === null ? 'withheld' : fmt(f.row_count)))))),
-    h('p', {class: 'foot'}, 'Rule numbers are listed under Run. The research cohort\'s row count is withheld: summed over its variants, it would give away the ones withheld from answers.'),
+    h('p', {class: 'foot'}, 'Rule numbers are listed under Data quality. The research cohort\'s row count is withheld: summed over its variants, it would give away the ones withheld from answers.'),
     h('h2', {class: 'sub'}, 'Questions that are checked by hand'), h('p', {class: 'slate', style: 'margin-bottom:6px'}, 'Each is a verified question with the exact query it should produce. Select one to ask it.'),
     ...d.verified_queries.map(v => h('div', {class: 'row'}, h('div', {class: 'id', style: 'padding-top:2px'}, v.name), h('div', {}, h('button', {class: 'link', onclick: () => { location.hash = 'ask'; ask(v.question); }}, cap(v.question))), h('div', {class: 'slate'}, spec(v.spec)))),
     ...d.cohorts.flatMap(c => [h('h2', {class: 'sub'}, `The research cohort, ${c.id} version ${c.version}`), row('definition', c.description), row('starts at', c.entry.name, c.entry.rule),
       ...c.criteria.map(k => row(k.name, k.rule, k.id)), row('exit', c.exit.note, c.exit.specified ? '' : 'missing from the brief'),
       ...c.variants.map(v => h('div', {class: 'row'}, h('div', {}, h('span', {class: 'b'}, 'alternative reading'), h('div', {class: 'id'}, v.name)), h('div', {}, v.description), h('div', {class: 'slate'}, v.name === 'baseline' ? 'the answer reported by default' : 'declared in the cohort file')))]),
-    h('h2', {class: 'sub'}, 'What we left out, and why'), ...d.excluded.map(e => row(e.name, e.reason, e.columns.join(', ')))];
+    h('h2', {class: 'sub'}, 'What we left out, and why'), ...d.excluded.map(e => row(e.name, e.reason, e.columns.join(', '))),
+    h('h2', {class: 'sub'}, 'Who can ask what'),
+    h('p', {style: 'max-width:86ch'}, 'There is no sign-in, by design. Access control has exactly one place to attach. Every patient count passes through one function, the QuerySpec validator, before any SQL exists, whether the question came from the model, the rule-based router or a script.'),
+    h('p', {style: 'max-width:86ch;margin-top:8px'}, 'A role attaches there and does two things: it narrows the field whitelist the validator checks against, and it raises the suppression floor above 10. Nothing else changes: not the pipeline, the agent, the differencing guard or this page. The Data quality screen counts rows, not patients, so a deployment would put its two routes behind the same role.')];
 }
 
 /* ---------- screens ---------- */
 const SCREENS = {run: runScreen, catalog: catalogScreen};
+const ROUTES = {'data-quality': 'run', 'what-you-can-ask': 'catalog'};   // the hash a person sees, and the screen
 async function route() {
-  const at = ['run', 'catalog'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ask';
+  const at = ROUTES[location.hash.slice(1)] ?? 'ask';
   for (const id of ['ask', 'run', 'catalog']) $('page-' + id).hidden = id !== at;
-  document.querySelectorAll('nav a:not(.mark)').forEach(a => a.hash === '#' + at ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  document.querySelectorAll('nav a:not(.mark)').forEach(a => (ROUTES[a.hash.slice(1)] ?? 'ask') === at ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   scrollTo(0, 0);
   if (at === 'ask') return fit();
   const page = $('page-' + at);
@@ -475,7 +516,7 @@ async function route() {
 }
 addEventListener('hashchange', route);
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-$('home').addEventListener('click', () => { if (current) { turns.push(current); current = null; } drawThread(); $('page-ask').classList.remove('answered'); $('answer').hidden = true; $('chips').hidden = false; $('q').value = ''; fit(); $('q').focus(); });
+$('home').addEventListener('click', () => { viewing = null; drawThread(); $('headline').hidden = false; $('page-ask').classList.remove('answered'); $('answer').hidden = true; $('chips').hidden = false; $('q').value = ''; fit(); $('q').focus(); });
 $('q').addEventListener('input', fit);
 $('q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (!$('go').disabled) ask($('q').value); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); ask($('q').value); });
@@ -483,14 +524,19 @@ api('/suggestions').then(list => $('chips').replaceChildren(...list.map(s => h('
 document.fonts?.ready.then(fit);
 strip(); askable();
 // The session lives on the server (a cookie), so a reload brings back the thread and the guard's memory.
-const boot = api('/session').then(list => { turns = list; drawThread(); }).catch(() => {});
+const boot = api('/session').then(list => { turns = list; viewing = null; drawThread(); }).catch(() => {});
 route();
 if (!location.hash || location.hash === '#ask') $('q').focus();
-// ?ask=...&ask=... asks in order, and &open=origin opens the diagrams: a shareable demo, and how screenshots are taken.
+// A shareable demo, and how screenshots are taken: ?ask=...&ask=... asks in order; &view=N reopens answer N;
+// &open=origin|trace|source|lineage opens that panel; &more=1 expands the thread; &sql=1 opens the first SQL.
 const params = new URLSearchParams(location.search);
 boot.then(async () => {
   for (const q of params.getAll('ask')) await ask(q);
-  if (params.get('open') === 'origin') document.querySelector('#answer .links .button')?.click();
+  if (params.has('view')) view(Number(params.get('view')));
+  if (params.get('more') === '1') document.querySelector('#thread .thead .link')?.click();
+  const open = params.get('open'), label = {trace: 'trace', source: 'source', lineage: 'lineage as text'}[open];
+  (open === 'origin' ? document.querySelector('#answer .links .button') : [...document.querySelectorAll('#answer .links .link')].find(b => b.textContent === label))?.click();
+  if (params.get('sql') === '1') setTimeout(() => document.querySelector('#panel details')?.setAttribute('open', ''), 600);
 });
 </script>
 </body>

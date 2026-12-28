@@ -161,6 +161,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** The refusal copy said "start a new session" and the page offered a "new session" link right beside the refusal. Both were removed, because they handed over the bypass the cookie had just closed. Screenshot rounds caught a nested-row bug that printed `[object HTMLTableRowElement]`; Catalog losing its header to the browser's fragment jump (fixed by renaming the sections so no ID matches a hash); rule IDs breaking mid-ID at 820; cohort labels overlapping their counts when they wrap; and a "Show rows" control on SR-014, which has no single rows (now a `listable` flag on the read model).
 **Level:** `SCAFFOLDED`
 
+### E17 · UI pass two
+**Time:** Dec 28, ~05:13 to 05:25 ET
+**Tool:** Claude Code (Opus), headless Chrome at 1280 and 820, two rounds
+**Used for:** Answers carry `asked` (what was typed) and `removed` (what the sanitizer cut). The page echoes the typed text everywhere and says separately that an instruction was removed and ignored. The thread holds every answer in the session: the last three shown, the rest counted, height capped and scrolling. Each entry reopens its answer with trace and source, and still does after a reload. Trace says "not run" with a legend and explains bound parameters under the SQL. The source panel is headed. "Dataset" and "pipeline run" replace "Release" and the bare batch ID. Tabs are renamed Data quality and What you can ask, with routes and links updated. The empty screen has a headline. "Who can ask what" sits on What you can ask, backed by D16.
+**Rejected / Corrected:** Before D16 claimed the validator is the single chokepoint, every caller of `compile_sql` and `fact_rows_sql` was checked; all patient counts pass through `validate` first. Two routes do not: the Data quality views, which count rows, not patients. The claim is scoped to patient counts and says so, rather than "nothing else in the system". Round one caught the thread's "Open" control rendered in ink rather than teal, so it read as text instead of pressable, and a headline wrapping mid-number.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

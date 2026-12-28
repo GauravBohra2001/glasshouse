@@ -25,6 +25,7 @@ from glasshouse.agent import (
     RefuseAction,
     execute,
     sanitize,
+    sanitize_parts,
 )
 from glasshouse.guard import Guard
 from glasshouse.query import QueryResult
@@ -118,6 +119,7 @@ def answer(con: duckdb.DuckDBPyConnection, semantic: dict[str, Any], question: s
         d.iterations = 0
         result = _loop(d, fallback_model.build(clean, semantic), "fallback", fallback_note)
     result.sanitized = sanitized
+    result.asked, result.removed = question, sanitize_parts(question)[1]
     if result.action == "answer" and result.spec is not None:
         result.counted = query.counted(result.spec, semantic)
     return result
