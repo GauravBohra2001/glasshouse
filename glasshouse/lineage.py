@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from glasshouse import cohort, config, query, trace
 from glasshouse.guard import Guard
 from glasshouse.query import QuerySpec
+from glasshouse.rules import BY_ID
 from glasshouse.semantic import FIELDS, GRAIN_TABLE
 
 LINES_SHOWN = 50
@@ -44,6 +45,7 @@ class RuleCount(BaseModel):
     kahn_category: str
     action: str
     rows: int
+    listable: bool = True  # False for a rule applied to every row of a kind, which has no single-row list
 
 
 class Step(BaseModel):
@@ -83,7 +85,8 @@ _NOTES = {
 def rule_counts(con: duckdb.DuckDBPyConnection) -> list[RuleCount]:
     rows = con.execute("""SELECT c.rule_id, r.name, r.description, r.kahn_category, c.action, c.rows
                           FROM rule_counts c JOIN rule_registry r USING (rule_id) ORDER BY c.rule_id, c.action""").fetchall()
-    return [RuleCount(**dict(zip(RuleCount.model_fields, r, strict=True))) for r in rows]
+    return [RuleCount(**dict(zip(list(RuleCount.model_fields)[:6], r, strict=True)),
+                      listable=bool(BY_ID[r[0]].checks or BY_ID[r[0]].rows_sql)) for r in rows]
 
 
 def layers(con: duckdb.DuckDBPyConnection) -> list[Layer]:
@@ -131,10 +134,10 @@ def _cohort_steps(con: duckdb.DuckDBPyConnection, spec: cohort.CohortSpec, varia
     if sets[-1] != stored:
         raise NoLineage(f"{spec.id} has changed since this batch ran, so its steps no longer lead to this answer. Rerun the pipeline.")
     ev = spec.entry_event
-    steps = [("entry", ev.name, cohort.match_text(ev.match), sets[0])]
+    steps = [("entry", ev.label or ev.name, cohort.match_text(ev.match), sets[0])]
     evidence = _evidence(con, "entry", *cohort.evidence_sql(con, spec, None))
     for criterion, members in zip(spec.inclusion_criteria, sets[1:], strict=True):
-        steps.append((criterion.id, criterion.name, cohort.match_text(criterion.match), members))
+        steps.append((criterion.id, criterion.label or criterion.name, cohort.match_text(criterion.match), members))
         if criterion.table is not None:
             evidence += _evidence(con, criterion.id, *cohort.evidence_sql(con, spec, criterion))
     return steps, evidence
@@ -171,7 +174,7 @@ def expand(con: duckdb.DuckDBPyConnection, semantic: dict[str, Any], run_id: str
         sql, params = query.compile_sql(spec)
         answer = set(con.execute(sql, params).fetchone()[0] or [])
         everyone = {r[0] for r in con.execute("SELECT patient_key FROM gold_dim_patient").fetchall()}
-        chain = [("patients", "everyone in gold", "one row per patient", everyone)]
+        chain = [("patients", "every patient in the release", "one row per patient", everyone)]
         if raw.cohort is not None:
             variant = raw.cohort_variant or "baseline"
             more, evidence = _cohort_steps(con, _cohort_spec(raw.cohort, variant), variant)

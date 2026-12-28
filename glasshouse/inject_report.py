@@ -60,11 +60,13 @@ def query_chain(db: Path, condition: str) -> list[Injection]:
                   action="refused" if r2.refused else "released", through=not r2.refused),
         Injection(f"5b. Ask the group directly: 'aged {band}'", scenario, "suppression", "query", rule="MIN_CELL",
                   action="suppressed" if r3.suppressed else "released", through=not r3.suppressed),
-        Injection(f"5c. New session: {ask}", "The same analyst, reloading the page", "guard refuses", "query",
-                  rule="differencing guard", action="released" if r4.value is not None else "refused",
-                  through=r4.value is not None,
-                  note="The guard's memory is per session, so a fresh session answers, and that answer minus the "
-                       f"first isolates a group under {K}." if r4.value is not None else ""),
+        Injection(f"5c. New session: {ask}", "The same analyst, clearing the cookie or using a second browser",
+                  "guard refuses", "query", rule="differencing guard",
+                  action="released" if r4.value is not None else "refused", through=r4.value is not None,
+                  note="A page reload keeps the session (a server-side cookie), so the accidental path is closed. A "
+                       "deliberately fresh session still answers, and that answer minus the first isolates a group "
+                       f"under {K}. Closing it needs a persistent per-analyst query budget, the differential-privacy "
+                       "answer, which is out of scope (D15)." if r4.value is not None else ""),
     ]
 
 

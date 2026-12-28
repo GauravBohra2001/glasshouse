@@ -9,6 +9,7 @@ description: >
 # Counts are outputs of the pipeline. None is written here, and none may be.
 entry_event:
   name: first_metformin_exposure
+  label: on metformin, from the first prescription
   table: gold_fact_medication
   match:
     - { field: code, operator: eq, value: "860975" }  # RxNorm, 24 HR metformin 500 MG ER tablet
@@ -26,6 +27,7 @@ entry_event:
 inclusion_criteria:
   - id: IC-1
     name: adult_at_entry
+    label: age 18 or over at the first metformin
     note: >
       age_at_entry is completed years at the entry date, computed in silver from the
       true birth and entry dates by the rule birth + INTERVAL 18 YEAR <= entry, never
@@ -34,11 +36,13 @@ inclusion_criteria:
       - { field: age_at_entry, operator: gte, value: 18 }
   - id: IC-2
     name: type_2_diabetes_any_date
+    label: type 2 diabetes, at any date
     table: gold_fact_condition
     match:
       - { field: code, operator: eq, value: "44054006" }
   - id: IC-3
     name: hba1c_above_threshold_after_entry
+    label: an HbA1c above 5.7 % on a later day
     table: gold_fact_observation
     match:
       - { field: code, operator: eq, value: "4548-4" }

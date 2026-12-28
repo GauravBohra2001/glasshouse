@@ -129,7 +129,7 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 ## D12 · `web/index.html` is exempt from the 300-line rule
 
-**Decision.** `web/index.html` is 440 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
+**Decision.** `web/index.html` is 497 lines, over the 300-line limit in `CLAUDE.md`. A single file with no build step was a hard requirement for the page, so its markup, styles and script cannot be split. The rule is waived for that file only. Every other file stays under 300 lines.
 
 ---
 
@@ -155,11 +155,11 @@ The trace records each withheld variant as "within 10 patients of the baseline",
 
 ---
 
-## D15 · The guard's memory is per session, and that is a published hole
+## D15 · The guard's memory is per browser; a deliberate fresh session is a published limitation
 
 **Context.** PRD section 10 scopes the differencing guard to a session. `ask` without `--session` and `POST /ask` without `session_id` each start a new one. Bad input 5 tested this at query time on the real data. "Type 2 diabetes" and then "type 2 diabetes, not aged 18-29" in one session is refused, and the small group asked directly is suppressed. The second question asked again in a fresh session is **released**, and subtracting it from the first answer isolates a group under 10.
 
-**Decision.** Publish it as a bad input that got through, in the injector's report and in PRD section 13, rather than hide it. It is the honest state of the build.
+**Decision, part 1: the accidental path is closed.** A browser's session now lives on the server. `POST /ask` without a `session_id` uses an opaque HttpOnly cookie, and the guard's log and the visible thread (`session_answers`, `GET /session`) are keyed by it. A page reload therefore keeps both: the refused question stays refused, and the earlier questions are still on screen. The refusal copy no longer says "start a new session", and the page no longer offers a control for it, because next to a refusal either one hands over the bypass. `tests/test_api_session.py` checks it, and so does a check against the running server: after a reload the second question is refused and the thread comes back.
 
-**What would close it.** Keep the guard's log per analyst, not per session, which needs an identity this product does not have. Alternatively, keep one log across all sessions on the server: that is safe, but it refuses a second analyst because of a first analyst's question. Both trade usability for protection. Neither is built.
+**Decision, part 2: the deliberate path is published, not defeated.** A cleared cookie, a second browser or a script with no cookie still gets a fresh session, and bad input 5c still gets through that way. It stays in the injector's report and in PRD section 13 as a published limitation. Defeating it needs a **persistent per-analyst query budget**, which is the differential-privacy answer. That in turn needs an analyst identity that outlives a browser, and a budget accounted across every query that analyst ever makes. It is out of scope for this build. A shared log across all sessions would also close it, but it would refuse one analyst because of another's question.
 

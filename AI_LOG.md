@@ -154,6 +154,13 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** The first report stated "the baseline would be 67" as fact; it was an inference, so it is now stated only when the inclusive variant moving by exactly one confirms the patient meets every other criterion. A first test of the chain report asserted nothing (an `if False` placeholder); replaced with a real check that the report publishes 5c and prints no protected count. The chain found a real hole and the report publishes it: a fresh session answers the question the guard refused (D15).
 **Level:** `SCAFFOLDED`
 
+### E16 · Server-side session, and the UI revision
+**Time:** Dec 28, ~04:43 to 05:00 ET
+**Tool:** Claude Code (Opus), headless Chrome for screenshots at 1280 and 820, five rounds
+**Used for:** `sessions.py` (HttpOnly cookie, `session_answers`, `GET /session`), four API tests, and a check against the running server: after a reload the guard still refuses and the thread comes back. The page: a status strip (release, run time, patients, rules); the session as a thread, with the earlier question the guard collides with marked; one line naming what is askable, linking to Catalog; criteria and layers in words with IDs secondary; a Kahn explanation on Run; Run rows merged per rule (SR-006 was listed twice), status as information-only chips, whole-row hover and a teal "Show rows" control; the river replaced by two stacked diagrams, Pipeline and Cohort, with computed captions. `run_info` records the release name and run time. Injector 5c and D15 reworded.
+**Rejected / Corrected:** The refusal copy said "start a new session" and the page offered a "new session" link right beside the refusal. Both were removed, because they handed over the bypass the cookie had just closed. Screenshot rounds caught a nested-row bug that printed `[object HTMLTableRowElement]`; Catalog losing its header to the browser's fragment jump (fixed by renaming the sections so no ID matches a hash); rule IDs breaking mid-ID at 820; cohort labels overlapping their counts when they wrap; and a "Show rows" control on SR-014, which has no single rows (now a `listable` flag on the read model).
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

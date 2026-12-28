@@ -23,7 +23,7 @@ import duckdb
 from glasshouse import config
 
 REFUSED = ('Refused. This query differs from "{prior}" by fewer than {k} patients. '
-           "Answering both would isolate them. Widen the filter or start a new session.")
+           "Answering both would isolate them. Widen the filter.")
 
 
 Count = tuple[set[int], int]  # the patients a released number covers, and the number itself

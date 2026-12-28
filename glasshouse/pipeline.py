@@ -49,11 +49,14 @@ def run(data_dir: Path, db_path: Path, key: bytes | None = None, cohort_dir: Pat
         flags.write(con, batch_id, at)
         counts = flags.count(con, batch_id)
         gold.build(con, key, batch_id)
+        con.execute("CREATE OR REPLACE TABLE run_info AS SELECT ? AS batch_id, ? AS release, ?::TIMESTAMP AS ran_at, "
+                    "(SELECT count(*) FROM gold_dim_patient) AS patients", [batch_id, data_dir.name, at])
         specs = [cohort.load(p) for p in cohort_files]
         results = [cohort.run(con, s) for s in specs]
         gold.cohort_membership(con, [(s.id, v.name, k) for s in specs for v in s.sensitivity
                                      for k in cohort.members(con, cohort.apply_variant(s, v))])
         con.execute("DROP TABLE IF EXISTS guard_log")  # patient keys may change with the key; old sessions are void
+        con.execute("DROP TABLE IF EXISTS session_answers")  # and a thread must never outlive the guard memory behind it
         semantic.emit(con, semantic_path(db_path), batch_id, [
             {"id": s.id, "name": s.name, "version": s.version, "description": s.description.strip(),
              "variants": [{"name": v.name, "description": v.description, "baseline": v.override is None,

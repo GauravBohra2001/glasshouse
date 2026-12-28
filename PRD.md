@@ -336,7 +336,9 @@ With roughly 3,500 patients this is trivially cheap and it is correct, not appro
 
 Refusal copy. **It never states the size of the difference**: "by 4 patients" would itself release the count the guard exists to protect.
 
-> **Refused.** This query differs from "how many patients have type 2 diabetes" by fewer than 10 patients. Answering both would isolate them. Widen the filter or start a new session.
+> **Refused.** This query differs from "how many patients have type 2 diabetes" by fewer than 10 patients. Answering both would isolate them. Widen the filter.
+
+The copy no longer suggests starting a new session, and the page offers no "new session" control: next to a refusal, either would hand the user the bypass (D15). A browser's session is a server-side cookie, so a reload keeps the guard's memory and the thread.
 
 Identical sets (difference 0) are allowed, since they reveal nothing new. On the real data the demo pair is "how many patients have type 2 diabetes" (382) then "... and are not aged 18-29", which is refused. The same total followed by the same question by age band is also refused. **Limit:** the guard compares two answers at a time. Arithmetic across three or more answers is still open. Say so in the one-pager.
 
@@ -448,11 +450,11 @@ Results on `coherent-clinical-data-csv`, 28 Dec (illustrative: every number is c
 | 4 | Exact duplicate HbA1c row | At-least-once delivery | SR-003 | quarantined | 1,249, 1,250 | no |
 | 5a | Query chain: "type 2 diabetes", then "... not aged 18-29", same session | A curious analyst | differencing guard | refused | | no |
 | 5b | The small group directly: "... aged 18-29" | A curious analyst | MIN_CELL | suppressed | | no |
-| 5c | The second question again, in a fresh session | The same analyst, reloading the page | differencing guard | **released** | | **yes** |
+| 5c | The second question again, in a deliberately fresh session | The same analyst, clearing the cookie or using a second browser | differencing guard | **released** | | **yes** |
 
 **The rounding decides whether row 1 qualifies.** 39 mmol/mol is 5.7185 %. Rounded to one decimal it is 5.7 %, which does not pass `> 5.7`, so the baseline stays 66. Unrounded it would pass, and the `hba1c_gte_5_7` variant moving 68 to 69 shows the patient meets every other criterion, so the baseline would be 67. Cohort on the injected folder: baseline 66, `hba1c_gte_5_7` 69, `same_calendar_day_counts` 70.
 
-**Published as found: 5c got through.** The guard's memory is per session (D15). A fresh session answers the narrower question, and that answer minus the first isolates a group under 10.
+**Published as found: 5c got through.** A page reload keeps the session (a server-side cookie), so the accidental path is closed. A deliberately fresh session still answers the narrower question, and that answer minus the first isolates a group under 10. Closing that needs a persistent per-analyst query budget, the differential-privacy answer, which is out of scope (D15).
 
 ---
 
@@ -491,9 +493,11 @@ python -m glasshouse inject-bad-inputs --data ./x --out ./x-bad
 
 One static file, `web/index.html`: no framework, no build step. Three tabs: Ask, Run and Catalog. One large number per screen at most, no cards. Tokens in `context/UI-REFERENCE.md`.
 
-**Ask.** A question field and three suggested questions. The answer is one large number with a line saying what it counted, and quiet links to trace, lineage and source. "Where did this come from" draws the river: the rows through bronze, silver and gold, then the patients through each step of the question, with quarantined rows leaving as side streams. Reasons and rows appear only when a stage is picked. The lineage link gives the same content as text. A clarify, refusal or guard message takes the number's place. The river is the one bespoke surface and gets the whole design budget.
+**Every screen.** A status strip under the navigation names the release, when the pipeline ran, the patient count and the rule count, so it is always clear what data is loaded.
 
-**Run.** One line of rows in and out, then the rule registry as a table (rule, Kahn category, action, rows). Clicking a rule opens its rows, with dates and source IDs redacted.
+**Ask.** The session's earlier questions stay visible as a thread above the field. When the guard refuses, the earlier question it collides with is marked in the thread, so the refusal is legible. Under the field, one line says what can be asked and links to Catalog, alongside the three suggested questions. The answer is one large number with a line saying what it counted, and quiet links to trace, lineage and source. "Where did this come from" shows **two stacked diagrams**, each with its own heading, a caption that states the finding, and a table of its stages: **Pipeline** ("1,891,032 rows in, 1,889,783 out. The pipeline removed 0.07%.") and **Cohort** ("3,539 patients to 66. The criteria removed 98%. Two of the three inclusion criteria exclude nobody in this release."). The captions are computed from the run, never written in. Criteria are named in words, with the ID secondary ("age 18 or over at the first metformin", IC-1); layers likewise ("Validated", silver). A clarify, refusal or guard message takes the number's place. `?ask=...&ask=...&open=origin` replays a session in a fresh browser, for demos and screenshots.
+
+**Run.** One line of rows in and out, one line explaining the Kahn categories, then the rule registry, one row per rule (a rule that can both correct and quarantine, SR-006, is one row). Status is a tinted chip, which is information only. A row with rows to show is pressable: the whole row has a hover state and ends in a teal "Show rows" control, which opens its rows with dates and source IDs redacted. A rule applied to every row of a kind (SR-014) says so instead of offering a control.
 
 **Catalog.** The fields a question can use, the verified queries, the cohort definition with the rule for missing data, and what was left out and why.
 

@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import os
-import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Literal
 
 import duckdb
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from glasshouse import agent, catalog, config, lineage, pipeline, semantic, trace
+from glasshouse import agent, catalog, config, lineage, pipeline, semantic, sessions, trace
 from glasshouse.db import connect
 from glasshouse.guard import Guard
 
@@ -54,10 +53,31 @@ def page() -> FileResponse:
     return FileResponse(PAGE, media_type="text/html", headers={"Cache-Control": "no-cache"})
 
 
+def _session(request: Request, response: Response) -> str:
+    """The browser's session from its cookie, or a new one. Refreshing the cookie keeps it alive while in use."""
+    sid = request.cookies.get(sessions.COOKIE) or sessions.new_id()
+    response.set_cookie(sessions.COOKIE, sid, max_age=sessions.MAX_AGE_S, httponly=True, samesite="lax")
+    return sid
+
+
 @app.post("/ask")
-def ask(req: AskRequest) -> agent.AgentAnswer:
+def ask(req: AskRequest, request: Request, response: Response) -> agent.AgentAnswer:
+    """An explicit session_id is for scripts. A browser sends none and is held to its cookie's session."""
+    sid = req.session_id or _session(request, response)
     with _open() as (con, sem):
-        return agent.answer(con, sem, req.question, Guard(con, req.session_id or "s-" + secrets.token_hex(4)))
+        answer = agent.answer(con, sem, req.question, Guard(con, sid))
+        sessions.save(con, sid, answer)
+    return answer
+
+
+@app.get("/session")
+def get_session(request: Request) -> list[dict[str, Any]]:
+    """The questions asked in this browser's session and what each was shown, oldest first."""
+    sid = request.cookies.get(sessions.COOKIE)
+    if not sid:
+        return []
+    with _open() as (con, _):
+        return sessions.thread(con, sid)
 
 
 @app.get("/suggestions")

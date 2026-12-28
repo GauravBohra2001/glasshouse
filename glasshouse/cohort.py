@@ -32,6 +32,7 @@ class SecondaryMatch(BaseModel):
 
 class EntryEvent(BaseModel):
     name: str
+    label: str | None = None  # in words, for people: "first metformin prescription"
     table: str
     match: list[Match]
     date_field: str
@@ -43,6 +44,7 @@ class EntryEvent(BaseModel):
 class Criterion(BaseModel):
     id: str
     name: str
+    label: str | None = None  # in words, for people: "age 18 or over"
     table: str | None = None  # None: the criterion tests the entry row itself
     match: list[Match]
     note: str | None = None

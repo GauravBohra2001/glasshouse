@@ -19,7 +19,11 @@ ROWS_SHOWN = 50
 def run_summary(con: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     layers = lineage.layers(con)
     batch_id, quarantined = con.execute("SELECT max(batch_id), sum(rows_quarantined) FROM run_log").fetchone()
+    info = con.execute("SELECT release, ran_at, patients FROM run_info WHERE batch_id = ?", [batch_id]).fetchone() \
+        if con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'run_info'").fetchone()[0] else None
     return {"batch_id": batch_id, "rows_in": layers[0].rows, "rows_out": layers[-1].rows, "quarantined": int(quarantined),
+            "release": info[0] if info else None, "ran_at": f"{info[1].isoformat()}Z" if info else None,
+            "patients": info[2] if info else None, "rule_count": len(BY_ID),
             "layers": layers, "rules": lineage.rule_counts(con)}
 
 
@@ -49,8 +53,9 @@ def rule_rows(con: duckdb.DuckDBPyConnection, rule_id: str, action: str, limit: 
 def _definition(spec: cohort.CohortSpec) -> dict[str, Any]:
     ev = spec.entry_event
     return {"id": spec.id, "name": spec.name, "version": spec.version, "description": " ".join(spec.description.split()),
-            "entry": {"name": ev.name.replace("_", " "), "rule": f"earliest {ev.date_field.replace('_', ' ')} · {cohort.match_text(ev.match)}"},
-            "criteria": [{"id": c.id, "name": c.name.replace("_", " "), "rule": cohort.match_text(c.match)}
+            "entry": {"name": ev.label or ev.name.replace("_", " "),
+                      "rule": f"earliest {ev.date_field.replace('_', ' ')} · {cohort.match_text(ev.match)}"},
+            "criteria": [{"id": c.id, "name": c.label or c.name.replace("_", " "), "rule": cohort.match_text(c.match)}
                          for c in spec.inclusion_criteria],
             "exit": {"specified": bool(spec.exit_criterion.get("specified")),
                      "note": " ".join(str(spec.exit_criterion.get("note", "")).split())},
