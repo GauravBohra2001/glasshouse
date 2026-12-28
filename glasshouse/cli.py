@@ -67,16 +67,9 @@ def ask(
         for i, q in enumerate(questions, start=1):
             a = agent.answer(con, sem, q, guard)
             typer.echo(f"\nQ{i}  {q}")
-            if a.result is None:
-                typer.echo(f"    Cannot answer. {a.missing}")
-            elif a.result.reason:
-                typer.echo(f"    {a.result.reason}")
-            elif a.result.cells:
-                for c in a.result.cells:
-                    shown = f"{c.value:,}" if c.value is not None else f"suppressed (under {config.MIN_CELL})"
-                    typer.echo(f"    {c.group}: {shown}")
-            else:
-                typer.echo(f"    {a.result.value:,} patients")
+            typer.echo(f"    {a.action}  run {a.run_id}")
+            for line in a.text.splitlines():
+                typer.echo(f"    {line}")
             typer.echo(f"    source: {a.source} · {a.note}")
             if a.sanitized:
                 typer.echo("    note: an instruction inside the question was ignored")

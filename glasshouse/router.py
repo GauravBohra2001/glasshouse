@@ -1,28 +1,40 @@
-"""Rule-based fallback: builds the same QuerySpec from the same semantic.yaml, with no model.
+"""Rule-based router: the model of last resort. Builds the same QuerySpec from the same semantic.yaml.
 
-It matches value labels and synonyms listed in semantic.yaml, longest phrase first, so it can only
-ever name fields and values that the whitelist exposes. Known limit: words it cannot map are ignored
-once at least one filter matched, so an unusual qualifier can be dropped silently. The AI path
-does not have that limit; this one exists so the product runs with no key.
+It matches value labels and values listed in semantic.yaml, plus the small parser lexicon below, longest
+phrase first, so it can only name fields and values the whitelist exposes. The lexicon is parsing code
+for the no-key path. It is not a semantic-layer synonym list and is never sent to a model.
+Known limit: once one filter matches, words it cannot map are ignored.
 """
 
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from glasshouse.agent_spec import nearest
 from glasshouse.query import Filter, QuerySpec
 
+VERIFIED_MATCH = 0.9  # similarity at which a verified query is used as is
 
-class Proposal(BaseModel):
-    answerable: bool
+
+class Route(BaseModel):
+    action: Literal["query", "clarify", "refuse"]
+    spec: QuerySpec | None = None
+    cohort: str | None = None
     missing: str | None = None
-    query: QuerySpec | None = None
+    verified: str | None = None
 
 
-_NOT_COUNT = r"\b(average|mean|median|sum|total cost|how much|percent|percentage|ratio|rate of|trend)\b"
+LEXICON: dict[str, dict[Any, list[str]]] = {
+    "gender": {"F": ["women", "woman", "female", "females"], "M": ["men", "man", "male", "males"]},
+    "ethnicity": {"nonhispanic": ["non-hispanic", "non hispanic"]},
+    "marital_status": {"M": ["married"], "S": ["single", "unmarried"]},
+    "deceased": {True: ["deceased", "dead", "died"], False: ["alive", "living", "not deceased"]},
+    "age_band": {"0-17": ["under 18", "children"], "90+": ["90 and over", "90 or older", "over 90"]},
+}
+_NOT_COUNT = r"\b(average|mean|median|sum|total cost|how much|percent|percentage|ratio|rate of|trend|list)\b"
 _EXCLUDED = {
     "Geography (state, county, city, zip, address)":
         r"\b(state|county|city|cities|town|zip|zipcode|postcode|address|street|neighbou?rhood|massachusetts|"
@@ -35,72 +47,86 @@ _COMPARE = [(r"(?:at least|>=|no less than)", "gte"), (r"(?:at most|<=|no more t
             (r"(?:above|over|greater than|more than|higher than|exceeding|>)", "gt"),
             (r"(?:below|under|less than|lower than|<)", "lt")]
 _GROUP = {"gender": r"gender|sex", "race": r"race", "ethnicity": r"ethnicity", "marital_status": r"marital status",
-          "age_band": r"age band|age group|age", "deceased": r"vital status|deceased", "observation_year": r"year"}
-_NEGATION = re.compile(r"(?:\bnot|\bnon|n't|\bwithout|\bexcluding)[\s-]*(?:aged\s+)?$")
+          "age_band": r"age band|age group|age", "deceased": r"vital status", "observation_year": r"year"}
+_NEGATION = re.compile(r"(?:\bnot|\bnon|n't|\bwithout|\bexcluding)[\s-]*(?:aged)?$")
 _PATIENT_FIELDS = ("gender", "race", "ethnicity", "marital_status", "age_band", "deceased")
 _CODE_FIELDS = ("condition_code", "observation_code", "medication_code")
 
 
 def _phrases(field: dict[str, Any]) -> list[tuple[str, Any]]:
-    out = []
+    out = [(p.lower(), v) for v, ps in LEXICON.get(field["name"], {}).items() for p in ps]
     for v in field.get("values", []):
-        for p in [*v.get("synonyms", []), *([v["label"]] if "label" in v else [])]:
+        for p in [*v.get("synonyms", []), *([v["label"]] if "label" in v else []), str(v["value"])]:
+            raw = p == str(v["value"])
+            if raw and (field["name"] not in _PATIENT_FIELDS or len(p) < 3):
+                continue  # codes match by label, never by digits; single letters like F, M, S never match alone
             out.append((p.lower(), v["value"]))
-    return sorted(out, key=lambda t: -len(t[0]))
+    return sorted(set(out), key=lambda t: (-len(t[0]), str(t)))
 
 
 def _find(text: str, phrase: str) -> re.Match[str] | None:
     return re.search(rf"(?<![\w-]){re.escape(phrase)}(?![\w])", text)
 
 
-def route(question: str, semantic: dict[str, Any]) -> Proposal:
+def _blank(q: str, m: re.Match[str]) -> str:
+    return q[:m.start()] + " " * (m.end() - m.start()) + q[m.end():]
+
+
+def _cohort(q: str, cohorts: list[dict[str, Any]]) -> tuple[str | None, str | None]:
+    for c in cohorts:
+        terms = c.get("router_terms") or []
+        named = any(_find(q, a.lower()) for a in c.get("router_aliases") or [])
+        if named or (terms and all(any(_find(q, t.lower()) for t in group) for group in terms)):
+            variant = next((v["name"] for v in c.get("variants") or []
+                            if any(_find(q, t.lower()) for t in v.get("router_terms") or [])), None)
+            return c["id"], variant
+    return None, None
+
+
+def route(question: str, semantic: dict[str, Any], use_verified: bool = True) -> Route:
     q = " ".join(question.lower().split())
-    names = sorted(f["name"] for f in semantic["fields"])
+    names = ", ".join(sorted(f["name"] for f in semantic["fields"]))
+    if use_verified:
+        best = nearest(question, semantic.get("verified_queries") or [], k=1)
+        if best and best[0][0] >= VERIFIED_MATCH:
+            v = best[0][1]
+            spec = QuerySpec.model_validate(v["spec"])
+            if v["expected"] == "clarify":
+                return Route(action="clarify", cohort=spec.cohort, spec=spec, verified=v["name"])
+            return Route(action="query", spec=spec, verified=v["name"])
     if re.search(_NOT_COUNT, q):
-        return Proposal(answerable=False, missing="Only patient counts are available (metric patient_count): "
-                                                  "no averages, sums, rates or percentages.")
+        return Route(action="refuse", missing="Only patient counts are available (metric patient_count): "
+                                              "no averages, sums, rates, percentages or patient lists.")
     for label, pattern in _EXCLUDED.items():
         if re.search(pattern, q):
-            return Proposal(answerable=False, missing=f"{label} is deliberately not exposed. Fields that exist: "
-                                                      f"{', '.join(names)}.")
+            return Route(action="refuse", missing=f"{label} is deliberately not exposed. Fields that exist: {names}.")
     fields = {f["name"]: f for f in semantic["fields"]}
     filters: list[Filter] = []
     group_by: list[str] = []
-
     for name, pattern in _GROUP.items():
         m = re.search(rf"\b(?:by|per|across|for each)\s+(?:{pattern})\b", q)
         if m and name in fields:
             group_by.append(name)
-            q = q[:m.start()] + " " * (m.end() - m.start()) + q[m.end():]
-
-    cohort = None
-    for c in semantic.get("cohorts", []):
-        terms = c.get("router_terms") or []
-        if terms and all(any(_find(q, t.lower()) for t in group) for group in terms):
-            cohort = c["id"]
-
+            q = _blank(q, m)
+    cohort, variant = _cohort(q, semantic.get("cohorts") or [])
     for name in (*_PATIENT_FIELDS, *_CODE_FIELDS):
         if name not in fields:
             continue
         hits: dict[Any, str] = {}
         for phrase, value in _phrases(fields[name]):
             m = _find(q, phrase)
-            if not m:
-                continue
-            negated = bool(_NEGATION.search(q[:m.start()].rstrip())) and name in _PATIENT_FIELDS
-            hits.setdefault(value, "neq" if negated else "eq")
-            q = q[:m.start()] + " " * (m.end() - m.start()) + q[m.end():]
-        if not hits:
-            continue
-        if cohort and name in _CODE_FIELDS:
-            continue  # the cohort definition already holds its codes
+            if m:
+                negated = bool(_NEGATION.search(q[:m.start()].rstrip())) and name in _PATIENT_FIELDS
+                hits.setdefault(value, "neq" if negated else "eq")
+                q = _blank(q, m)
+        if not hits or (cohort and name in _CODE_FIELDS):
+            continue  # a cohort definition already holds its codes
         eq = [v for v, op in hits.items() if op == "eq"]
         filters += [Filter(field=name, operator="neq", value=v) for v, op in hits.items() if op == "neq"]
         if len(eq) == 1:
             filters.append(Filter(field=name, operator="eq", value=eq[0]))
         elif eq:
             filters.append(Filter(field=name, operator="in", value=eq))
-
     if any(f.field == "observation_code" for f in filters):
         for pattern, op in _COMPARE:
             m = re.search(rf"{pattern}\s*(\d+(?:\.\d+)?)", q)
@@ -110,10 +136,10 @@ def route(question: str, semantic: dict[str, Any]) -> Proposal:
     m = re.search(r"\b(?:in|during)\s+((?:19|20)\d\d)\b", q)
     if m and "observation_year" in fields:
         filters.append(Filter(field="observation_year", operator="eq", value=int(m.group(1))))
-
+    if cohort and variant is None and any(c["id"] == cohort and c.get("variants") for c in semantic["cohorts"]):
+        return Route(action="clarify", cohort=cohort, spec=QuerySpec(cohort=cohort, filters=filters, group_by=group_by))
     if not filters and not group_by and cohort is None:
         if re.fullmatch(r"\W*how many (?:patients|people)(?: are there| in total| total)?\W*", q):
-            return Proposal(answerable=True, query=QuerySpec())
-        return Proposal(answerable=False, missing="The question did not map to any field. Fields that exist: "
-                                                  f"{', '.join(names)}.")
-    return Proposal(answerable=True, query=QuerySpec(cohort=cohort, filters=filters, group_by=group_by))
+            return Route(action="query", spec=QuerySpec())
+        return Route(action="refuse", missing=f"The question did not map to any field. Fields that exist: {names}.")
+    return Route(action="query", spec=QuerySpec(cohort=cohort, cohort_variant=variant, filters=filters, group_by=group_by))

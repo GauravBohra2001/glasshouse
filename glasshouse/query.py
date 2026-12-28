@@ -15,7 +15,7 @@ import duckdb
 from pydantic import BaseModel
 
 from glasshouse import config, gold  # noqa: F401  importing gold registers the field declarations
-from glasshouse.guard import Guard
+from glasshouse.guard import REFUSED, Guard
 from glasshouse.semantic import FIELDS, GRAIN_TABLE, Field
 
 Operator = Literal["eq", "neq", "gt", "gte", "lt", "lte", "in", "between", "icontains"]
@@ -31,8 +31,11 @@ class Filter(BaseModel):
 
 
 class QuerySpec(BaseModel):
+    """One patient count. The same model the agent emits and the SQL compiler consumes."""
+
     metric: Literal["patient_count"] = "patient_count"
-    cohort: str | None = None
+    cohort: str | None = None  # a cohort id, e.g. CH-001
+    cohort_variant: str | None = None  # one of the cohort's declared variants; None means baseline here
     filters: list[Filter] = []
     group_by: list[str] = []
 
@@ -52,6 +55,7 @@ class QueryResult(BaseModel):
     lineage_token: str
     sql: str
     fields_used: list[str]
+    prior_question: str | None = None  # the earlier question the guard compared against, when refused
 
 
 class InvalidQuery(ValueError):
@@ -93,7 +97,7 @@ def validate(spec: QuerySpec, semantic: dict[str, Any]) -> QuerySpec:
         raise InvalidQuery(f"semantic.yaml names {stale}, which the code does not declare. Rerun the pipeline.")
     filters = list(spec.filters)
     if spec.cohort is not None:
-        filters.append(Filter(field="cohort", operator="eq", value=spec.cohort))
+        filters.append(Filter(field="cohort", operator="eq", value=f"{spec.cohort}:{spec.cohort_variant or 'baseline'}"))
     out = []
     for flt in filters:
         f = FIELDS[flt.field]
@@ -107,8 +111,11 @@ def validate(spec: QuerySpec, semantic: dict[str, Any]) -> QuerySpec:
         codes = value if isinstance(value, list) else [value]
         if flt.field == "observation_code" and set(map(str, codes)) & set(config.SPECIAL_CATEGORY_OBS_CODES):
             raise InvalidQuery("That observation is a special-category field and is deliberately not queryable.")
-        if flt.field == "cohort" and value not in {c["id"] for c in semantic["cohorts"]}:
-            raise InvalidQuery(f"Unknown cohort {value!r}. Cohorts: {[c['id'] for c in semantic['cohorts']]}.")
+        if flt.field == "cohort":
+            value = value if ":" in value else f"{value}:baseline"
+            known = [f"{c['id']}:{v['name']}" for c in semantic["cohorts"] for v in c.get("variants") or [{"name": "baseline"}]]
+            if value not in known:
+                raise InvalidQuery(f"Unknown cohort or variant {value!r}. Known: {', '.join(known)}.")
         out.append(Filter(field=flt.field, operator=flt.operator, value=value))
     for g in spec.group_by:
         if not FIELDS[g].groupable:
@@ -172,18 +179,19 @@ def run(con: duckdb.DuckDBPyConnection, semantic: dict[str, Any], spec: QuerySpe
     token = hashlib.sha256(f"{semantic['batch_id']}|{spec.model_dump_json()}".encode()).hexdigest()[:16]
     used = sorted({f.field for f in spec.filters} | set(spec.group_by))
 
-    def result(value: int | None, suppressed: bool, refused: bool, reason: str | None, cells: list[Cell]) -> QueryResult:
+    def result(value: int | None, suppressed: bool, refused: bool, reason: str | None, cells: list[Cell],
+               prior: str | None = None) -> QueryResult:
         return QueryResult(value=value, suppressed=suppressed, refused=refused, reason=reason, cells=cells,
-                           lineage_token=token, sql=sql, fields_used=used)
+                           lineage_token=token, sql=sql, fields_used=used, prior_question=prior)
 
     # Gate 1, query-set size: a set under MIN_CELL is never released.
     released = [keys for _, keys in groups if len(keys) >= config.MIN_CELL]
     if not released:
         return result(None, True, False, SUPPRESSED.format(k=config.MIN_CELL), [])
     # Gate 2, query-set overlap: refuse if this answer and an earlier one differ by 1 to MIN_CELL - 1 patients.
-    refusal = guard.check(released)
-    if refusal:
-        return result(None, False, True, refusal, [])
+    prior = guard.check(released)
+    if prior is not None:
+        return result(None, False, True, REFUSED.format(prior=prior, k=config.MIN_CELL), [], prior)
     guard.record(question, released)
     if not spec.group_by:
         return result(len(released[0]), False, False, None, [])

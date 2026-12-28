@@ -1,0 +1,75 @@
+# Verified question-to-QuerySpec pairs, as in a Cortex Analyst semantic model. Few-shot examples,
+# matched to a new question by similarity, to cut latency and cover special cases (the cohort, its
+# variants, negation, grouping). They do not compensate for an incomplete model.
+# Emitted into semantic.yaml after every spec is validated against the whitelist.
+# expected: the terminal action the agent must reach. tests/test_routing_eval.py checks every pair.
+verified_by: Gaurav Bohra
+verified_at: "2026-12-28"
+queries:
+  - name: t2dm
+    question: how many patients have type 2 diabetes
+    expected: answer
+    onboarding: true
+    spec: { filters: [{ field: condition_code, operator: eq, value: "44054006" }] }
+  - name: t2dm_not_18_29
+    question: how many patients have type 2 diabetes and are not aged 18-29
+    expected: answer
+    spec: { filters: [{ field: condition_code, operator: eq, value: "44054006" }, { field: age_band, operator: neq, value: "18-29" }] }
+  - name: women_t2dm
+    question: how many women have type 2 diabetes
+    expected: answer
+    spec: { filters: [{ field: gender, operator: eq, value: F }, { field: condition_code, operator: eq, value: "44054006" }] }
+  - name: deceased_t2dm
+    question: how many deceased patients have type 2 diabetes
+    expected: answer
+    spec: { filters: [{ field: deceased, operator: eq, value: true }, { field: condition_code, operator: eq, value: "44054006" }] }
+  - name: hispanic_t2dm
+    question: how many hispanic patients have type 2 diabetes
+    expected: answer
+    spec: { filters: [{ field: ethnicity, operator: eq, value: hispanic }, { field: condition_code, operator: eq, value: "44054006" }] }
+  - name: t2dm_by_gender
+    question: how many patients have type 2 diabetes by gender
+    expected: answer
+    spec: { filters: [{ field: condition_code, operator: eq, value: "44054006" }], group_by: [gender] }
+  - name: t2dm_by_age_band
+    question: how many patients have type 2 diabetes by age band
+    expected: answer
+    spec: { filters: [{ field: condition_code, operator: eq, value: "44054006" }], group_by: [age_band] }
+  - name: metformin
+    question: how many patients have been prescribed metformin
+    expected: answer
+    spec: { filters: [{ field: medication_code, operator: eq, value: "860975" }] }
+  - name: hba1c_any
+    question: how many patients have had an hba1c test
+    expected: answer
+    spec: { filters: [{ field: observation_code, operator: eq, value: "4548-4" }] }
+  - name: hba1c_above_6_5
+    question: how many patients had an hba1c above 6.5
+    expected: answer
+    spec: { filters: [{ field: observation_code, operator: eq, value: "4548-4" }, { field: observation_value, operator: gt, value: 6.5 }] }
+  - name: hba1c_in_2019
+    question: how many patients had an hba1c in 2019
+    expected: answer
+    spec: { filters: [{ field: observation_code, operator: eq, value: "4548-4" }, { field: observation_year, operator: eq, value: 2019 }] }
+  - name: total
+    question: how many patients are there
+    expected: answer
+    onboarding: true
+    spec: {}
+  - name: research_question
+    question: how many patients aged 18+ when they started metformin, with type 2 diabetes, had at least one HbA1c above 5.7% taken after their first metformin date?
+    expected: clarify
+    onboarding: true
+    spec: { cohort: CH-001 }
+  - name: research_cohort_baseline
+    question: how many patients are in the research cohort, baseline definition
+    expected: answer
+    spec: { cohort: CH-001, cohort_variant: baseline }
+  - name: research_cohort_gte
+    question: how many patients are in the research cohort if an hba1c of exactly 5.7 also counts
+    expected: answer
+    spec: { cohort: CH-001, cohort_variant: hba1c_gte_5_7 }
+  - name: research_cohort_same_day
+    question: how many patients are in the research cohort if an hba1c on the same day also counts
+    expected: answer
+    spec: { cohort: CH-001, cohort_variant: same_calendar_day_counts }

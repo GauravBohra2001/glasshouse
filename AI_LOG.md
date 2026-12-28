@@ -105,6 +105,20 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** The PRD copy said "Suppressed. 6 patients match, below the minimum of 10" and "This query differs from ... by 4 patients". Both print the exact number the control exists to withhold: the first releases the suppressed cell, the second releases the size of the isolated group, so the differencing attack would succeed through the refusal message itself. Changed to "Fewer than 10 patients match, so the count is not shown" and "differs ... by fewer than 10 patients". Tests assert the suppressed count and the difference never appear in the message.
 **Level:** `REVIEWED`
 
+### E9 · Slice 2.5: the agent rebuilt on Pydantic AI, Cortex-shaped
+**Time:** Dec 28, ~03:00 to 03:15 ET
+**Tool:** Claude Code (Opus); Pydantic AI 2.84.0 (dry-run install first: 11 new packages, nothing changed)
+**Used for:** `agents/glasshouse-agent.yaml` (two versioned instruction strings, one tool, budget, sample questions), `agents/verified_queries.yaml` (16 pairs), the agent with an answer, clarify or refuse union, a bounded loop, per-step trace, `GET /trace/{run_id}`, the no-key path as a FunctionModel, and docs/decisions.md D1 to D10. 103 tests offline. Live routing eval against gpt-5.4: 16 of 16 verified questions routed to the exact expected spec with their own example held out, 3 of 3 out-of-scope questions refused.
+**Rejected / Corrected:** The brief asked for clarify to show every CH-001 variant with its count (66, 68, 70). Shown together those isolate 2 and 4 patients, which is the differencing disclosure the guard exists to block, and the brief also requires every agent query to pass the guard. The guard won: clarify releases baseline and marks the other two withheld; the alternative (no counts in clarify) is recorded in D5 for Gaurav to choose. The routing eval caught a regression on its first run: removing the general "aged 18-29" synonym broke the router's negation, so "not aged 18-29" was read as "aged 18-29"; fixed in the negation pattern. Pydantic AI was found to check for updates over the network daily; disabled in `glasshouse/__init__.py`. The sanitizer's bare "instructions" and "reveal" triggers would have mangled legitimate questions; narrowed, with a test on "patients who ignore their medication schedule".
+**Level:** `SCAFFOLDED`
+
+### E10 · Clarify replaced by conditional disclosure
+**Time:** Dec 28, ~03:30 ET
+**Tool:** Claude Code (Opus)
+**Used for:** `disclosure.py`: every variant computed; the baseline released; another variant released only if its patient set differs from the baseline's by MIN_CELL or more and it passes the guard; variants within MIN_CELL described by the rule they vary, never by their difference. Five synthetic-cohort tests (all released when far apart, baseline alone when close, nothing when the baseline is blocked, a far variant still withheld by an earlier answer, no delta anywhere). Real data now answers the research question with 66 and the materiality sentence. Snowflake's synonym guidance verified against docs.snowflake.com and cited in D7.
+**Rejected / Corrected:** Gaurav rejected the Slice 2.5 clarify, which listed every variant and let the guard mark two of them "withheld": safe, but it read as a malfunction and made the user pick between readings that do not materially differ. Breaking the threshold in each direction turns the disclosure tests red, so the behaviour is driven by the computed sets, not by CH-001.
+**Level:** `SCAFFOLDED`
+
 ---
 
 ## Running tally (fill at freeze)

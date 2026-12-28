@@ -51,6 +51,9 @@ glasshouse/
 │   └── source_to_target.md GENERATED from the rule registry
 ├── cohorts/
 │   └── CH-001-metformin-hba1c.yaml
+├── agents/
+│   ├── glasshouse-agent.yaml   Cortex-shaped spec: budget, instructions, sample questions, one tool
+│   └── verified_queries.yaml   16 verified question-to-QuerySpec pairs
 ├── glasshouse/
 │   ├── config.py           paths, thresholds, env
 │   ├── db.py               the only place a connection opens, pinned to UTC
@@ -66,7 +69,13 @@ glasshouse/
 │   ├── query.py            QuerySpec to SQL
 │   ├── guard.py            differencing guard
 │   ├── llm.py              Azure OpenAI client, the only place a model is called
-│   ├── agent.py            one tool, with a rule-based fallback
+│   ├── agent.py            Pydantic AI agent: one tool, answer | clarify | refuse, output validators
+│   ├── agent_run.py        one bounded run: budgets, terminal actions, fallback, trace
+│   ├── agent_spec.py       loads agents/*.yaml; verified-query similarity
+│   ├── fallback_model.py   the router as a Pydantic AI FunctionModel, for the no-key path
+│   ├── router.py           rule-based QuerySpec builder
+│   ├── trace.py            the execution record per run
+│   ├── disclosure.py       conditional disclosure for cohorts with declared variants
 │   ├── lineage.py          expand an answer to bronze
 │   ├── api.py              FastAPI routes
 │   └── cli.py              Typer entry point
@@ -174,7 +183,8 @@ gold_fact_condition(patient_key, encounter_key, code, description, start_date_sh
 gold_fact_medication(patient_key, encounter_key, payer_key, code, description, start_date_shifted, stop_date_shifted,
                      age_at_start INTEGER, _src_file, _src_line)
 gold_fact_observation(patient_key, encounter_key, code, description, value_num, units, obs_date_shifted, _src_file, _src_line)
-gold_cohort_membership(cohort_id, patient_key)       -- baseline members of every cohort in cohorts/
+gold_cohort_membership(cohort_id, variant, patient_key)   -- members of every variant of every cohort
+trace(run_id, step, kind, tool, spec_json, sql, rows_returned, suppression, guard, released_value, terminal_action, ...)
 guard_log(session_id, seq, question, cell, patient_keys BIGINT[], logged_at)   -- the differencing guard's memory
 ```
 
@@ -281,7 +291,7 @@ The decorator sits on the gold function that builds the column. The registration
 
 `semantic.py` emits `semantic.yaml` at build time, adding live row counts per field. **The agent reads only this file.** A description cannot drift from its transform because it is emitted by it.
 
-**`semantic.yaml` is a strict whitelist** (`out/semantic.yaml`, next to the database). One metric, `patient_count`. Twelve dimensions, nothing else: `gender, race, ethnicity, marital_status, age_band, deceased, condition_code, medication_code, observation_code, observation_value, observation_year, cohort`. Each entry carries name, description, synonyms, derived_from, rules, operators and a live `row_count`. Code fields list their values with labels, but **only values held by at least MIN_CELL patients**, so the catalog itself never reveals a small cell. A field not declared there cannot be queried. **No geography at all**, state included even though it is constant. No free text. It never includes HIV status, sexual orientation, homelessness, abuse status, or free-text cause of death. Their observation codes (`config.SPECIAL_CATEGORY_OBS_CODES`) are left out of the `observation_code` values and refused by `query.py`, and their text values never reach gold.
+**`semantic.yaml` is a strict whitelist** (`out/semantic.yaml`, next to the database). One metric, `patient_count`. Twelve dimensions, nothing else: `gender, race, ethnicity, marital_status, age_band, deceased, condition_code, medication_code, observation_code, observation_value, observation_year, cohort`. Each entry carries name, description, derived_from, rules, operators and a live `row_count`. **Synonyms only for domain terms** a model is unlikely to know: HbA1c, metformin, type 2 diabetes, and the LOINC, SNOMED and RxNorm code systems; general synonyms cost tokens without improving accuracy (docs/decisions.md D7). `cohort` values are `cohort:variant`, one per declared variant. A `verified_queries` block (16 question-to-QuerySpec pairs from `agents/verified_queries.yaml`, each validated against the whitelist at emit) gives the agent few-shot examples by similarity (D6). Code fields list their values with labels, but **only values held by at least MIN_CELL patients**, so the catalog itself never reveals a small cell. A field not declared there cannot be queried. **No geography at all**, state included even though it is constant. No free text. It never includes HIV status, sexual orientation, homelessness, abuse status, or free-text cause of death. Their observation codes (`config.SPECIAL_CATEGORY_OBS_CODES`) are left out of the `observation_code` values and refused by `query.py`, and their text values never reach gold.
 
 Origin for the one-pager: on a conversational analytics project, roughly half the logged defects were description problems rather than code problems, and 91 descriptions had to be rewritten by hand. A missing description does not throw, it produces a confident wrong answer.
 
@@ -298,6 +308,7 @@ class Filter(BaseModel):
 class QuerySpec(BaseModel):
     metric: Literal["patient_count"]
     cohort: str | None = None  # e.g. "CH-001"
+    cohort_variant: str | None = None  # a declared variant; the agent clarifies when it is missing
     filters: list[Filter] = []
     group_by: list[str] = []
 ```
@@ -365,7 +376,11 @@ Notes that cost time if missed: the parameter is `max_completion_tokens`, not `m
 
 Hard timeout 20s, one retry (`AzureOpenAI(timeout=20.0, max_retries=1)`), then fall back. The response format is `json_schema` with `strict: true`: field names and group-by names are enums of the whitelist, the metric is `patient_count`, the cohort an enum of known IDs. The reply is `{answerable, missing, query}`, so the model can decline and name what is missing.
 
-### The agent
+### The agent (rebuilt in Slice 2.5: see docs/decisions.md D1 to D10)
+
+Pydantic AI, in the shape of a Snowflake Cortex Agent. The spec is `agents/glasshouse-agent.yaml`: two separately versioned instruction strings (`orchestration`, a numbered lookup table; `response`, wording and tone), `sample_questions`, one tool whose description says when not to use it, and a budget of **3 queries, 45 seconds, 24,000 tokens**. Terminal actions are a union: `answer` (carries a QuerySpec; code inserts the count), `clarify` (a cohort with declared variants and none named; code lists each variant's count through the guard), `refuse` (names what is missing, never a nearby field). Every query the agent makes passes the same suppression gate and differencing guard as a human query, and every run is traced (`trace` table, `GET /trace/{run_id}`). Declared ambiguity is answered by **conditional disclosure** (D5): the baseline is released, and another variant only if its patient set differs from the baseline's by MIN_CELL or more and it passes the guard. On CH-001 the reply is "66 patients, baseline definition. Two other defensible readings exist, one varying the 5.7 % boundary and one varying the same-day rule, both landing within 10 patients of the baseline, so the definitional choice does not materially change this answer." With no key the same agent runs on a `FunctionModel` driven by the router (D8).
+
+The original single-call design follows for reference.
 
 One tool: `run_query(spec: QuerySpec)`. No other tool, no credentials of its own, no SQL.
 

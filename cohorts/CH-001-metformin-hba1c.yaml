@@ -54,14 +54,20 @@ exit_criterion:
 sensitivity:
   - name: baseline
     description: The cohort exactly as defined above.
+    router_terms: [baseline, strictly later, strictly above]
   - name: hba1c_gte_5_7
     description: An HbA1c of exactly 5.7 % also counts.
     override: { criterion: IC-3, field: value_num, operator: gte }
+    varies: the 5.7 % boundary
+    router_terms: [exactly 5.7, at least 5.7, 5.7 or above, 5.7 or more, ">= 5.7"]
   - name: same_calendar_day_counts
     description: An HbA1c on the first metformin day itself also counts.
     override: { criterion: IC-3, field: obs_date_shifted, operator: gte_day }
+    varies: the same-day rule
+    router_terms: [same day, same calendar day, on or after]
 
 # Fallback router: the question maps to this cohort when every group has at least one term in it.
+router_aliases: [ch-001, research cohort, research question]
 router_terms:
   - [metformin]
   - [hba1c, a1c, hemoglobin a1c]

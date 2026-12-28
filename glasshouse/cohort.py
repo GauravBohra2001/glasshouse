@@ -58,6 +58,14 @@ class Variant(BaseModel):
     name: str
     description: str
     override: Override | None = None
+    router_terms: list[str] = []  # fallback router: a phrase that names this variant
+    varies: str | None = None  # the rule this variant changes, in plain words, for disclosure text
+
+    def varies_text(self) -> str:
+        if self.varies:
+            return self.varies
+        o = self.override
+        return f"{o.criterion} {o.field} ({o.operator})" if o else "nothing"  # derived, never blank
 
 
 class CohortSpec(BaseModel):
@@ -70,6 +78,7 @@ class CohortSpec(BaseModel):
     exit_criterion: dict[str, object]
     sensitivity: list[Variant] = []
     router_terms: list[list[str]] = []  # fallback router: every group must have one term in the question
+    router_aliases: list[str] = []  # fallback router: any one of these names the cohort
 
 
 class StepCount(BaseModel):
@@ -158,7 +167,7 @@ def members(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> list[int]:
     return [r[0] for r in con.execute(f"WITH {', '.join(ctes)} SELECT patient_key FROM {last} ORDER BY 1", params).fetchall()]
 
 
-def _apply(spec: CohortSpec, variant: Variant) -> CohortSpec:
+def apply_variant(spec: CohortSpec, variant: Variant) -> CohortSpec:
     if variant.override is None:
         return spec
     o = variant.override
@@ -177,7 +186,7 @@ def run(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> CohortResult:
 
     variants: dict[str, int] = {}
     for v in spec.sensitivity:
-        vsql, vparams, _ = compile_steps(con, _apply(spec, v))
+        vsql, vparams, _ = compile_steps(con, apply_variant(spec, v))
         variants[v.name] = con.execute(vsql, vparams).fetchone()[-1]
 
     sec_n = sec_diff = None

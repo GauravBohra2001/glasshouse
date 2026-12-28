@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from glasshouse import bronze, cohort, config, flags, gold, semantic, silver
+from glasshouse import agent_spec, bronze, cohort, config, flags, gold, semantic, silver
 from glasshouse.db import connect
 
 log = logging.getLogger(__name__)
@@ -51,11 +51,15 @@ def run(data_dir: Path, db_path: Path, key: bytes | None = None, cohort_dir: Pat
         gold.build(con, key, batch_id)
         specs = [cohort.load(p) for p in cohort_files]
         results = [cohort.run(con, s) for s in specs]
-        gold.cohort_membership(con, [(s.id, k) for s in specs for k in cohort.members(con, s)])
+        gold.cohort_membership(con, [(s.id, v.name, k) for s in specs for v in s.sensitivity
+                                     for k in cohort.members(con, cohort.apply_variant(s, v))])
         con.execute("DROP TABLE IF EXISTS guard_log")  # patient keys may change with the key; old sessions are void
         semantic.emit(con, semantic_path(db_path), batch_id, [
             {"id": s.id, "name": s.name, "version": s.version, "description": s.description.strip(),
-             "router_terms": s.router_terms} for s in specs])
+             "variants": [{"name": v.name, "description": v.description, "baseline": v.override is None,
+                           "varies": v.varies_text(), "router_terms": v.router_terms} for v in s.sensitivity],
+             "router_terms": s.router_terms, "router_aliases": s.router_aliases} for s in specs],
+            agent_spec.load_verified().model_dump(mode="json", exclude_defaults=False))
         layer_rows = con.execute(
             "SELECT stage, table_name, rows_in, rows_out, rows_quarantined FROM run_log "
             "WHERE batch_id = ? ORDER BY started_at, table_name", [batch_id]).fetchall()

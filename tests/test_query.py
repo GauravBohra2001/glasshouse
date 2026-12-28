@@ -42,7 +42,7 @@ def test_count_at_or_above_min_cell_is_released(env) -> None:
 
 def test_suppression_fires_below_ten_and_logs_nothing(env) -> None:
     con, sem, guard = env
-    r = query.run(con, sem, QuerySpec(filters=[Filter(field="deceased", operator="eq", value=True)]), guard, "dead")
+    r = query.run(con, sem, QuerySpec(filters=[T2DM, Filter(field="deceased", operator="eq", value=True)]), guard, "dead")
     assert r.value is None and r.suppressed and "Fewer than 10" in r.reason
     assert "5" not in r.reason  # the suppressed count itself never appears
     assert con.execute("SELECT count(*) FROM guard_log").fetchone()[0] == 0
@@ -93,4 +93,6 @@ def test_grouped_cells_are_suppressed_individually(env) -> None:
 
 def test_cohort_membership_filter(env) -> None:
     con, sem, guard = env
-    assert query.run(con, sem, QuerySpec(cohort="CH-001"), guard, "ch-001").value == 20
+    assert query.run(con, sem, QuerySpec(cohort="CH-001"), guard, "ch-001").value == 20  # no variant here means baseline
+    other = Guard(con, "fresh")
+    assert query.run(con, sem, QuerySpec(cohort="CH-001", cohort_variant="same_calendar_day_counts"), other, "sd").value == 35

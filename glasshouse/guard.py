@@ -33,11 +33,14 @@ class Guard:
         return [(q, set(keys)) for q, keys in rows]
 
     def check(self, released: list[set[int]]) -> str | None:
-        """The refusal text if any new set differs from a prior one by 1 to MIN_CELL - 1 patients, else None."""
+        """The earlier question if any new set differs from its set by 1 to MIN_CELL - 1 patients, else None.
+
+        Only the question is returned, never the size of the difference.
+        """
         for question, prior in self._prior():
             for new in released:
                 if 0 < len(new ^ prior) < self.min_cell:
-                    return REFUSED.format(prior=question, k=self.min_cell)
+                    return question
         return None
 
     def record(self, question: str, released: list[set[int]]) -> None:

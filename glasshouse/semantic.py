@@ -92,19 +92,23 @@ def _values(con: duckdb.DuckDBPyConnection, f: Field) -> list[dict[str, Any]]:
     return out
 
 
-def emit(con: duckdb.DuckDBPyConnection, path: Path, batch_id: str, cohorts: list[dict[str, Any]]) -> dict[str, Any]:
-    """Write semantic.yaml from the declarations, with a live row count per field."""
+def emit(con: duckdb.DuckDBPyConnection, path: Path, batch_id: str, cohorts: list[dict[str, Any]],
+         verified: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Write semantic.yaml from the declarations, with a live row count per field.
+
+    verified holds the verified queries; each spec is validated against the finished whitelist first,
+    so a verified query naming a missing field fails the build instead of misleading the agent.
+    """
     from glasshouse import gold  # noqa: F401  importing gold registers every declaration
 
     fields = []
     for f in FIELDS.values():
         table, col = GRAIN_TABLE[f.grain], f.column.format(x="x")
-        entry: dict[str, Any] = {
-            "name": f.name, "kind": "dimension", "grain": f.grain, "description": f.description,
-            "synonyms": f.synonyms, "derived_from": f.derived_from, "rules": f.rules, "operators": f.operators,
-            "value_type": f.value_type, "groupable": f.groupable,
-            "row_count": con.execute(f"SELECT count({col}) FROM {table} x").fetchone()[0],
-        }
+        entry: dict[str, Any] = {"name": f.name, "kind": "dimension", "grain": f.grain, "description": f.description}
+        if f.synonyms:  # only domain terms and code systems carry synonyms; general ones cost tokens for nothing
+            entry["synonyms"] = f.synonyms
+        entry |= {"derived_from": f.derived_from, "rules": f.rules, "operators": f.operators, "value_type": f.value_type,
+                  "groupable": f.groupable, "row_count": con.execute(f"SELECT count({col}) FROM {table} x").fetchone()[0]}
         if f.list_values:
             entry["values"] = _values(con, f)
         fields.append(entry)
@@ -117,6 +121,13 @@ def emit(con: duckdb.DuckDBPyConnection, path: Path, batch_id: str, cohorts: lis
         "cohorts": cohorts,
         "fields": fields,
     }
+    if verified is not None:
+        from glasshouse import query
+
+        for v in verified["queries"]:
+            query.validate(query.QuerySpec.model_validate(v["spec"]), doc)
+        doc["verified_queries"] = [{**v, "verified_by": verified["verified_by"], "verified_at": verified["verified_at"]}
+                                   for v in verified["queries"]]
     path.write_text(yaml.dump(doc, Dumper=_NoAliases, sort_keys=False, allow_unicode=True, width=120))
     return doc
 

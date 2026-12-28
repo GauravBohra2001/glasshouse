@@ -54,40 +54,27 @@ def _maps(con: duckdb.DuckDBPyConnection, params: dict[str, bytes]) -> None:
 
 @semantic_field(name="gender", grain="patient", column="{x}.gender", list_values=True, operators=["eq", "neq", "in"],
                 description="Administrative gender as recorded in the source: F or M.",
-                synonyms=["sex", "male", "female", "men", "women"], derived_from=["bronze_patients.GENDER"],
-                rules=_PATIENT_RULES,
-                value_synonyms={"F": ["women", "woman", "female", "females"], "M": ["men", "man", "male", "males"]})
+                synonyms=[], derived_from=["bronze_patients.GENDER"], rules=_PATIENT_RULES)
 @semantic_field(name="race", grain="patient", column="{x}.race", list_values=True, operators=["eq", "neq", "in"],
                 description="Race as recorded in the source. Values held by fewer than 10 patients are not listed.",
-                synonyms=["race", "racial group"], derived_from=["bronze_patients.RACE"], rules=_PATIENT_RULES,
-                value_synonyms={"white": ["white"], "black": ["black"], "asian": ["asian"]})
+                synonyms=[], derived_from=["bronze_patients.RACE"], rules=_PATIENT_RULES)
 @semantic_field(name="ethnicity", grain="patient", column="{x}.ethnicity", list_values=True,
                 operators=["eq", "neq", "in"], description="Ethnicity as recorded: hispanic or nonhispanic.",
-                synonyms=["ethnicity", "ethnic group"], derived_from=["bronze_patients.ETHNICITY"], rules=_PATIENT_RULES,
-                value_synonyms={"hispanic": ["hispanic"], "nonhispanic": ["non-hispanic", "nonhispanic", "non hispanic"]})
+                synonyms=[], derived_from=["bronze_patients.ETHNICITY"], rules=_PATIENT_RULES)
 @semantic_field(name="marital_status", grain="patient", column="{x}.marital_status", list_values=True,
                 operators=["eq", "neq", "in"],
                 description="Marital status as recorded: M (married) or S (single). Blank for some patients; "
                             "a blank never matches a filter.",
-                synonyms=["marital status", "married", "single"], derived_from=["bronze_patients.MARITAL"],
-                rules=_PATIENT_RULES, value_synonyms={"M": ["married"], "S": ["single", "unmarried"]})
+                synonyms=[], derived_from=["bronze_patients.MARITAL"], rules=_PATIENT_RULES)
 @semantic_field(name="age_band", grain="patient", column="{x}.age_band", list_values=True,
                 operators=["eq", "neq", "in"],
                 description="Age band in completed years from true dates: at death for the deceased, at the last "
                             "observation in the data for the living. 90 and over is '90+'.",
-                synonyms=["age", "age group", "aged"], derived_from=["bronze_patients.BIRTHDATE", "bronze_patients.DEATHDATE",
-                                                                    "bronze_observations.DATE"],
-                rules=_PATIENT_RULES,
-                value_synonyms={"0-17": ["under 18", "children", "minors", "aged 0-17"], "18-29": ["aged 18-29", "in their 20s"],
-                                "30-39": ["aged 30-39", "in their 30s"], "40-49": ["aged 40-49", "in their 40s"],
-                                "50-59": ["aged 50-59", "in their 50s"], "60-69": ["aged 60-69", "in their 60s"],
-                                "70-79": ["aged 70-79", "in their 70s"], "80-89": ["aged 80-89", "in their 80s"],
-                                "90+": ["aged 90+", "aged 90 or over", "90 and over", "90 or older", "over 90"]})
+                synonyms=[], derived_from=["bronze_patients.BIRTHDATE", "bronze_patients.DEATHDATE",
+                                           "bronze_observations.DATE"], rules=_PATIENT_RULES)
 @semantic_field(name="deceased", grain="patient", column="{x}.deceased", value_type="boolean", list_values=True,
                 operators=["eq"], description="True if the source records a death date.",
-                synonyms=["deceased", "dead", "died", "alive", "living"], derived_from=["bronze_patients.DEATHDATE"],
-                rules=_PATIENT_RULES,
-                value_synonyms={"true": ["deceased", "dead", "died"], "false": ["alive", "living", "not deceased"]})
+                synonyms=[], derived_from=["bronze_patients.DEATHDATE"], rules=_PATIENT_RULES)
 def _dim_patient(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(
         f"""CREATE OR REPLACE TABLE gold_dim_patient AS
@@ -99,7 +86,7 @@ def _dim_patient(con: duckdb.DuckDBPyConnection) -> None:
 @semantic_field(name="condition_code", grain="condition", column="{x}.code", list_values=True, label_column="description",
                 operators=["eq", "in"],
                 description="SNOMED CT code of a diagnosis the patient has, at any date. Type 2 diabetes is 44054006.",
-                synonyms=["diagnosis", "condition", "disease", "diagnosed with"],
+                synonyms=["SNOMED", "SNOMED CT"],
                 derived_from=["bronze_conditions.CODE", "bronze_conditions.DESCRIPTION"], rules=_EVENT_RULES,
                 value_synonyms={"44054006": ["type 2 diabetes", "type ii diabetes", "t2dm", "t2d", "diabetes mellitus type 2"]})
 def _fact_condition(con: duckdb.DuckDBPyConnection) -> None:
@@ -114,7 +101,7 @@ def _fact_condition(con: duckdb.DuckDBPyConnection) -> None:
 @semantic_field(name="medication_code", grain="medication", column="{x}.code", list_values=True, label_column="description",
                 operators=["eq", "in"],
                 description="RxNorm code of a medication the patient was prescribed, at any date. Metformin is 860975.",
-                synonyms=["medication", "drug", "prescription", "prescribed", "taking"],
+                synonyms=["RxNorm"],
                 derived_from=["bronze_medications.CODE", "bronze_medications.DESCRIPTION"],
                 rules=[*_EVENT_RULES, "SR-014", "SR-015"], value_synonyms={"860975": ["metformin"]})
 def _fact_medication(con: duckdb.DuckDBPyConnection) -> None:
@@ -135,21 +122,21 @@ _OBS_RULES = [*_EVENT_RULES, "SR-014", "SR-016"]
                 label_column="description", operators=["eq", "in"],
                 description="LOINC code of a lab, vital or survey observation. HbA1c is 4548-4. Filters on "
                             "observation_code, observation_value and observation_year apply to the same observation row.",
-                synonyms=["lab", "test", "observation", "measurement", "result"],
+                synonyms=["LOINC"],
                 derived_from=["bronze_observations.CODE", "bronze_observations.DESCRIPTION"], rules=_OBS_RULES,
                 value_synonyms={"4548-4": ["hba1c", "a1c", "hemoglobin a1c", "haemoglobin a1c", "glycated hemoglobin"]})
 @semantic_field(name="observation_value", grain="observation", column="{x}.value_num", value_type="number",
                 groupable=False, operators=["eq", "gt", "gte", "lt", "lte", "between"],
                 description="Numeric result of the observation, in the units of its code (HbA1c in %, mmol/mol converted). "
                             "Text results are not available.",
-                synonyms=["value", "result", "level", "above", "below"],
+                synonyms=[],
                 derived_from=["bronze_observations.VALUE", "bronze_observations.UNITS"],
                 rules=[*_OBS_RULES, "SR-005", "SR-006", "SR-013"])
 @semantic_field(name="observation_year", grain="observation", column="year({x}.obs_date_shifted)", value_type="integer",
                 operators=["eq", "gt", "gte", "lt", "lte", "between"],
                 description="Calendar year of the observation after the per-patient date shift of up to 365 days, "
                             "so it can differ from the true year by one.",
-                synonyms=["year", "in"], derived_from=["bronze_observations.DATE"], rules=_OBS_RULES)
+                synonyms=[], derived_from=["bronze_observations.DATE"], rules=_OBS_RULES)
 def _fact_observation(con: duckdb.DuckDBPyConnection) -> None:
     con.execute(
         f"""CREATE OR REPLACE TABLE gold_fact_observation AS
@@ -158,18 +145,19 @@ def _fact_observation(con: duckdb.DuckDBPyConnection) -> None:
             FROM silver_observations x JOIN pmap m USING (patient_sk) {_ENC}""")
 
 
-@semantic_field(name="cohort", grain="cohort", column="{x}.cohort_id", list_values=True, groupable=False, operators=["eq"],
-                description="Membership of a versioned cohort definition from cohorts/, baseline variant. "
+@semantic_field(name="cohort", grain="cohort", column="{x}.cohort_id || ':' || {x}.variant", list_values=True,
+                groupable=False, operators=["eq"],
+                description="Membership of a versioned cohort definition from cohorts/, as cohort:variant. "
                             "CH-001 is the research question: adults at first metformin, type 2 diabetes, and an "
-                            "HbA1c above 5.7 % on a later calendar day.",
-                synonyms=["cohort", "research question", "ch-001"],
+                            "HbA1c above 5.7 % on a later calendar day. Its variants are declared ambiguity.",
+                synonyms=[],
                 derived_from=["cohorts/CH-001-metformin-hba1c.yaml", "gold_fact_medication", "gold_fact_condition",
                               "gold_fact_observation"],
                 rules=["SR-001", "SR-002", "SR-003", "SR-004", "SR-005", "SR-006", "SR-007", "SR-014"])
-def cohort_membership(con: duckdb.DuckDBPyConnection, rows: list[tuple[str, int]]) -> None:
-    con.execute("CREATE OR REPLACE TABLE gold_cohort_membership (cohort_id VARCHAR, patient_key BIGINT)")
+def cohort_membership(con: duckdb.DuckDBPyConnection, rows: list[tuple[str, str, int]]) -> None:
+    con.execute("CREATE OR REPLACE TABLE gold_cohort_membership (cohort_id VARCHAR, variant VARCHAR, patient_key BIGINT)")
     if rows:
-        con.executemany("INSERT INTO gold_cohort_membership VALUES (?, ?)", [list(r) for r in rows])
+        con.executemany("INSERT INTO gold_cohort_membership VALUES (?, ?, ?)", [list(r) for r in rows])
 
 
 def build(con: duckdb.DuckDBPyConnection, key: bytes, batch_id: str) -> None:
