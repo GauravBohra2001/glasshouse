@@ -62,6 +62,10 @@ NON_CLINICAL_OBS_CODES = ("QALY", "DALY", "QOLS", "69453-9")
 # SR-012: codes that legitimately carry several values at one instant.
 MULTI_VALUED_OBS_CODES = ("75325-1", "21908-9", "29303009")
 
+# Special-category observations (HIV status, sexual orientation, housing, abuse, cause of death).
+# Never listed in semantic.yaml and refused by the query path.
+SPECIAL_CATEGORY_OBS_CODES = ("55277-8", "76690-7", "71802-3", "28245-9", "69453-9")
+
 # SR-013: (code, unit label, plausible min, plausible max) for that label.
 UNIT_MAGNITUDE_CHECKS = [("10834-0", "g/L", 10, 60)]
 

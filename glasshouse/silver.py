@@ -99,7 +99,8 @@ def _staging_sql(table: str) -> str:
 
 _SILVER_SELECT = {
     "patients": """row_number() OVER (ORDER BY _src_line) AS patient_sk, Id AS src_patient_id,
-                   birth_date, death_date, _src_file, _src_line""",
+                   birth_date, death_date, GENDER AS gender, RACE AS race, ETHNICITY AS ethnicity,
+                   MARITAL AS marital_status, _src_file, _src_line""",
     "conditions": """row_number() OVER (ORDER BY _src_line) AS condition_sk, patient_sk, ENCOUNTER AS encounter_id,
                      CODE AS code, DESCRIPTION AS description, start_date, stop_date, _src_file, _src_line""",
     "medications": f"""row_number() OVER (ORDER BY _src_line) AS medication_sk, patient_sk, ENCOUNTER AS encounter_id,

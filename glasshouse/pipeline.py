@@ -7,10 +7,15 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from glasshouse import bronze, cohort, config, flags, gold, silver
+from glasshouse import bronze, cohort, config, flags, gold, semantic, silver
 from glasshouse.db import connect
 
 log = logging.getLogger(__name__)
+
+
+def semantic_path(db_path: Path) -> Path:
+    """semantic.yaml lives next to the database it describes."""
+    return db_path.with_name("semantic.yaml")
 
 
 @dataclass
@@ -44,7 +49,13 @@ def run(data_dir: Path, db_path: Path, key: bytes | None = None, cohort_dir: Pat
         flags.write(con, batch_id, at)
         counts = flags.count(con, batch_id)
         gold.build(con, key, batch_id)
-        results = [cohort.run(con, cohort.load(p)) for p in cohort_files]
+        specs = [cohort.load(p) for p in cohort_files]
+        results = [cohort.run(con, s) for s in specs]
+        gold.cohort_membership(con, [(s.id, k) for s in specs for k in cohort.members(con, s)])
+        con.execute("DROP TABLE IF EXISTS guard_log")  # patient keys may change with the key; old sessions are void
+        semantic.emit(con, semantic_path(db_path), batch_id, [
+            {"id": s.id, "name": s.name, "version": s.version, "description": s.description.strip(),
+             "router_terms": s.router_terms} for s in specs])
         layer_rows = con.execute(
             "SELECT stage, table_name, rows_in, rows_out, rows_quarantined FROM run_log "
             "WHERE batch_id = ? ORDER BY started_at, table_name", [batch_id]).fetchall()

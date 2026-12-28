@@ -60,3 +60,9 @@ sensitivity:
   - name: same_calendar_day_counts
     description: An HbA1c on the first metformin day itself also counts.
     override: { criterion: IC-3, field: obs_date_shifted, operator: gte_day }
+
+# Fallback router: the question maps to this cohort when every group has at least one term in it.
+router_terms:
+  - [metformin]
+  - [hba1c, a1c, hemoglobin a1c]
+  - [after, later, following, since]

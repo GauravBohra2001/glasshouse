@@ -69,6 +69,7 @@ class CohortSpec(BaseModel):
     inclusion_criteria: list[Criterion]
     exit_criterion: dict[str, object]
     sensitivity: list[Variant] = []
+    router_terms: list[list[str]] = []  # fallback router: every group must have one term in the question
 
 
 class StepCount(BaseModel):
@@ -127,8 +128,8 @@ def _entry_ctes(con: duckdb.DuckDBPyConnection, ev: EntryEvent, match: list[Matc
                  GROUP BY 1, 2)"""
 
 
-def compile_steps(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> tuple[str, list[object], list[str]]:
-    """SQL returning one row: total patients, entry patients, then the count after each criterion."""
+def _chain(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> tuple[list[str], list[object], list[str]]:
+    """CTEs s0 (entry) to sN (after the last criterion), their parameters, and a name per step."""
     params: list[object] = []
     ctes = [_entry_ctes(con, spec.entry_event, spec.entry_event.match, params)]
     names = ["patients in gold", spec.entry_event.name]
@@ -140,9 +141,21 @@ def compile_steps(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> tuple[str
             where = f"EXISTS (SELECT 1 FROM {c.table} x WHERE x.patient_key = e.patient_key AND {inner})"
         ctes.append(f"s{i} AS (SELECT * FROM s{i - 1} e WHERE {where})")
         names.append(f"{c.id} {c.name}")
+    return ctes, params, names
+
+
+def compile_steps(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> tuple[str, list[object], list[str]]:
+    """SQL returning one row: total patients, entry patients, then the count after each criterion."""
+    ctes, params, names = _chain(con, spec)
     counts = ", ".join(f"(SELECT count(*) FROM s{i})" for i in range(len(spec.inclusion_criteria) + 1))
-    sql = f"WITH {', '.join(ctes)} SELECT (SELECT count(*) FROM gold_dim_patient), {counts}"
-    return sql, params, names
+    return f"WITH {', '.join(ctes)} SELECT (SELECT count(*) FROM gold_dim_patient), {counts}", params, names
+
+
+def members(con: duckdb.DuckDBPyConnection, spec: CohortSpec) -> list[int]:
+    """patient_key of every member of the baseline definition."""
+    ctes, params, _ = _chain(con, spec)
+    last = f"s{len(spec.inclusion_criteria)}"
+    return [r[0] for r in con.execute(f"WITH {', '.join(ctes)} SELECT patient_key FROM {last} ORDER BY 1", params).fetchall()]
 
 
 def _apply(spec: CohortSpec, variant: Variant) -> CohortSpec:

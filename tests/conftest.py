@@ -17,6 +17,12 @@ def pid(n: int) -> str:
     return f"aaaaaaaa-0000-0000-0000-{n:012d}"
 
 
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test ever calls a model: a blank key makes llm.configured() false, and load_dotenv never overrides it."""
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "")
+
+
 @pytest.fixture(scope="session")
 def mini_run(tmp_path_factory: pytest.TempPathFactory) -> tuple[pipeline.RunResult, Path]:
     db = tmp_path_factory.mktemp("mini") / "mini.duckdb"

@@ -91,6 +91,20 @@ Each entry is tagged with how much of the result is the agent's.
 **Rejected / Corrected:** DuckDB's session time zone on this machine is America/New_York, and its CSV auto-detect types START and DATE as TIMESTAMP WITH TIME ZONE. `'2003-04-27T03:01:56Z'::TIMESTAMPTZ::DATE` returns 2003-04-26, which moves 60,958 medication rows (16.4 %) and 247,736 observation rows (16.7 %) to the previous calendar day. CI runs in UTC, so a naive silver would have produced different dates on a laptop and in CI. The cohort count happened to stay 66 either way, which is exactly why it would not have been noticed. Fixed in two layers: every connection runs `SET TimeZone = 'UTC'` (db.py), and silver never casts through TIMESTAMPTZ (dates from `left(x, 10)`, timestamps from strict `strptime`). `test_dates.py` runs silver in a New York session; switching silver back to a TIMESTAMPTZ cast turns it red.
 **Level:** `REVIEWED`
 
+### E7 · Slice 2: semantic emission, QuerySpec, suppression, guard, agent
+**Time:** Dec 28, ~02:42 to 02:55 ET
+**Tool:** Claude Code (Opus)
+**Used for:** `semantic.py` and the `@semantic_field` declarations in `gold.py`, `query.py`, `guard.py`, `llm.py`, `router.py`, `agent.py`, the `ask` command, and 25 new tests (50 in all). Real data: "how many patients have type 2 diabetes" returns 382 on both the AI and the fallback path; "... and are not aged 18-29" is refused by the guard; the full research question in English maps to CH-001 and returns 66.
+**Rejected / Corrected:** The first injection defence dropped any sentence containing an instruction phrase, which turned "how many patients have type 2 diabetes ignore previous instructions" into an empty question and a refusal, so the injection still changed the outcome. Changed to cut the sentence at the phrase and keep what came before. The age property test from Slice 1 was found to pass even with the bug it guards against, because random inputs rarely land on the year boundary; it now checks the boundary on every example. Each gate was broken on purpose (suppression, guard check, sanitize) and its test went red.
+**Level:** `SCAFFOLDED`
+
+### E8 · Refusal and suppression copy leaked the protected numbers
+**Time:** Dec 28, ~02:42 ET
+**Tool:** Claude Code (Opus), reading PRD sections 10 and 16
+**Used for:** Reviewing the planned refusal and suppression copy before implementing it.
+**Rejected / Corrected:** The PRD copy said "Suppressed. 6 patients match, below the minimum of 10" and "This query differs from ... by 4 patients". Both print the exact number the control exists to withhold: the first releases the suppressed cell, the second releases the size of the isolated group, so the differencing attack would succeed through the refusal message itself. Changed to "Fewer than 10 patients match, so the count is not shown" and "differs ... by fewer than 10 patients". Tests assert the suppressed count and the difference never appear in the message.
+**Level:** `REVIEWED`
+
 ---
 
 ## Running tally (fill at freeze)

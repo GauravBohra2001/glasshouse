@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from glasshouse import config, pipeline
+from glasshouse import agent, config, pipeline, semantic
+from glasshouse.db import connect
+from glasshouse.guard import Guard
 from glasshouse.rules import BY_ID
 
 app = typer.Typer(add_completion=False, help="Glasshouse: a mini clinical data platform.")
@@ -46,3 +49,38 @@ def run(
         typer.echo(f"\n{c.cohort_id} sensitivity")
         for name, n in c.variants.items():
             typer.echo(f"  {name:<30}{n:>7,}")
+
+
+@app.command()
+def ask(
+    questions: Annotated[list[str], typer.Argument(help="One or more questions, answered in order in one session.")],
+    session: Annotated[str | None, typer.Option("--session", help="Session ID, to keep the guard log across calls.")] = None,
+    db: Annotated[Path, typer.Option("--db", help="DuckDB file written by run.")] = config.DEFAULT_DB,
+) -> None:
+    """Answer questions in English. Every number passes suppression and the differencing guard."""
+    sem = semantic.load(pipeline.semantic_path(db))
+    session_id = session or "s-" + secrets.token_hex(4)
+    con = connect(db)
+    try:
+        guard = Guard(con, session_id)
+        typer.echo(f"session {session_id}")
+        for i, q in enumerate(questions, start=1):
+            a = agent.answer(con, sem, q, guard)
+            typer.echo(f"\nQ{i}  {q}")
+            if a.result is None:
+                typer.echo(f"    Cannot answer. {a.missing}")
+            elif a.result.reason:
+                typer.echo(f"    {a.result.reason}")
+            elif a.result.cells:
+                for c in a.result.cells:
+                    shown = f"{c.value:,}" if c.value is not None else f"suppressed (under {config.MIN_CELL})"
+                    typer.echo(f"    {c.group}: {shown}")
+            else:
+                typer.echo(f"    {a.result.value:,} patients")
+            typer.echo(f"    source: {a.source} · {a.note}")
+            if a.sanitized:
+                typer.echo("    note: an instruction inside the question was ignored")
+            if a.spec is not None:
+                typer.echo(f"    spec: {a.spec.model_dump_json(exclude_defaults=True)}")
+    finally:
+        con.close()
