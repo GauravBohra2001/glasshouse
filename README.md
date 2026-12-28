@@ -189,11 +189,12 @@ Also set `GLASSHOUSE_DEID_KEY` in `.env` to any long random string, so that pseu
 python -m glasshouse serve --port 8000
 ```
 
-The command prints the address and keeps running; stop it with Ctrl+C. Open http://127.0.0.1:8000. Run the pipeline first; the page reads the run's results from `out/`. The page has three tabs:
+The command prints the address and keeps running; stop it with Ctrl+C. Open http://127.0.0.1:8000. Run the pipeline first; the page reads the run's results from `out/`. The page has four tabs:
 
 - **Ask.** Type a question and get one count, with a line saying what it counted. "Where did this come from?" shows two diagrams: rows through the pipeline, then patients through each step of the question. Links open the trace (what executed, including the SQL) and the source (the structured query behind the answer). Earlier questions in the session stay listed above the field and can be reopened. Your session survives a page reload, and so does the guard's memory of what you've asked.
 - **Data quality.** Rows in and out, and every rule with what it did and how many rows it touched. Rules with rows to show open a list of those rows, with dates and IDs withheld.
 - **What you can ask.** The fields you can ask about, the hand-checked example questions, the cohort definition, what was left out and why, and how access control would attach.
+- **Try to break it.** Runs a live adversarial sequence against the running server: a narrowing attack, a group below the floor, a grouped sum that would expose a hidden band by subtraction, and a word the router cannot map. Each is refused, with its trace. The last step succeeds in a fresh session and is labelled as the published limitation, D15.
 
 ## Bad inputs
 
