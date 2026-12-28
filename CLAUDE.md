@@ -42,13 +42,22 @@
 
 ## Code rules
 
-- Python 3.11. DuckDB for all three layers. Pydantic v2 for every boundary. Typer for the CLI. FastAPI for the API. pytest plus hypothesis.
+- Python 3.14. DuckDB for all three layers. Pydantic v2 for every boundary. Typer for the CLI. FastAPI for the API. pytest plus hypothesis.
 - **The model provider is Azure OpenAI, deployment `gpt-5.4`, via the `openai` SDK.** `glasshouse/llm.py` is the only file allowed to call a model. Use `max_completion_tokens`, not `max_tokens`, and pass the deployment name to `model=`. Never install or import `anthropic`.
 - Type hints everywhere. No bare `except`. No `print` in library code, use `logging`.
 - Every file under 300 lines. If one grows past that, split it.
 - One rule registry in `glasshouse/rules.py`. Rule IDs are referenced by code, by the quarantine log, and by the generated docs. Never duplicate a rule's text anywhere else.
 - Descriptions live next to the transform that produces the field and are emitted into `semantic.yaml`. Never hand-write a description in two places.
 - Tests assert on structure where values are unstable. The cohort count on a fixed fixture is stable and gets an exact assertion.
+
+## Git rules
+
+- **Never run `git commit` or `git push`.** Gaurav runs both himself, every time. Stage files if asked, then stop and tell him exactly what to run.
+- When a slice is done, propose a commit message and wait. Do not commit it yourself.
+- **Commit messages carry no attribution line, no co-author trailer, no tool name.** Subject line only, imperative, lower case after the prefix, under 72 characters. A short body is fine when the change needs one.
+- Conventional prefixes: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`.
+- Remote is `origin`, `https://github.com/GauravBohra2001/glasshouse.git`, branch `main`.
+- Before proposing a commit, run `git status --short` and confirm `.env` and `data/` are absent. If either is staged, stop and say so.
 
 ## Writing rules
 
